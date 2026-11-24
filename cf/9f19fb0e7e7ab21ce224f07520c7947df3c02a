@@ -1,0 +1,110 @@
+Architecture/2026-11-20/01-business-current.excalidraw
+  h_6bb6240c74d11f 1-4152
+Architecture/2026-11-20/01-business-current.mmd
+  h_6bb6240c74d11f 1-43
+Architecture/2026-11-20/02-technology-current.excalidraw
+  h_6bb6240c74d11f 1-4728
+Architecture/2026-11-20/02-technology-current.mmd
+  h_6bb6240c74d11f 1-54
+Architecture/2026-11-20/03-business-target.mmd
+  h_6bb6240c74d11f 1-42
+Architecture/2026-11-20/04-business-target.excalidraw
+  h_6bb6240c74d11f 1-3700
+Architecture/2026-11-20/04-technology-target.mmd
+  h_6bb6240c74d11f 1-41
+Architecture/2026-11-20/05-technology-target.excalidraw
+  h_6bb6240c74d11f 1-3264
+Architecture/2026-11-20/DBoard-architecture-excalifont.excalidraw
+  h_6bb6240c74d11f 1-18377
+Architecture/2026-11-20/DBoard-architecture.excalidraw
+  h_6bb6240c74d11f 1-18377
+Architecture/2026-11-20/README.md
+  h_6bb6240c74d11f 1-285
+Sources/AgentEnvBoard.swift
+  h_6bb6240c74d11f 844,1010,1021,1026,1032,1112,1263,1354
+Sources/AppearanceSettings.swift
+  h_6bb6240c74d11f 25,41,78
+Sources/BizMapBoard.swift
+  h_6bb6240c74d11f 1671,1677,1726,1753,1875,1954,1966,2046,2049,2069,2131,2157,2208,2214,2217,2239,2243,2333,2408,2435,2515,2568,2599,2618,2640,2645,2771,2795,2874,2892
+Sources/ClipboardBoard.swift
+  h_6bb6240c74d11f 853,864,919,1023,1251,1306,1315,1408,1462
+Sources/CodexHookControl.swift
+  h_6bb6240c74d11f 1-269
+Sources/CodexHooksSettingsView.swift
+  h_6bb6240c74d11f 1-170
+Sources/DBoardApp.swift
+  h_6bb6240c74d11f 147,154
+Sources/DBoardView.swift
+  h_6bb6240c74d11f 592,601-604,679,878,907-908,1283
+Sources/DItemEditor.swift
+  h_6bb6240c74d11f 98-103,584-585,603,621,639,666
+Sources/DaemonHealth.swift
+  h_6bb6240c74d11f 201,224
+Sources/DemandCanvas.swift
+  h_6bb6240c74d11f 23-56
+Sources/DemandCodeReview.swift
+  h_6bb6240c74d11f 25-26,63,66-78,82-94,97,101
+Sources/DemandDetailWindow.swift
+  h_6bb6240c74d11f 80,82-84,87
+Sources/DemandFilters.swift
+  h_6bb6240c74d11f 65,77,104
+Sources/DemandKeyboardControls.swift
+  h_6bb6240c74d11f 25,33-40,49,60-67,111-116
+Sources/DemandListView.swift
+  h_6bb6240c74d11f 86
+Sources/DemandMatrixView.swift
+  h_6bb6240c74d11f 189,200,213,216
+Sources/DemandQuickOpen.swift
+  h_6bb6240c74d11f 285,306,364,405,411-414,423,430-432,452-461,522-523,528
+Sources/DemandReleaseChecklistView.swift
+  h_6bb6240c74d11f 461
+Sources/DemandTechnicalPlanView.swift
+  h_6bb6240c74d11f 40,107
+Sources/HotKey.swift
+  h_6bb6240c74d11f 22,47-51,79-80,83,95-96
+Sources/ShortcutSettings.swift
+  h_6bb6240c74d11f 131-137,141-146,150-163,168,172-186,206,210,215-219,228-235,349
+Sources/SkillLibraryView.swift
+  h_6bb6240c74d11f 117,139,178,222,271,328,335,372,406,427,510
+Sources/Theme.swift
+  h_6bb6240c74d11f 89-109
+Sources/TryHealthView.swift
+  h_6bb6240c74d11f 475
+Sources/TryQuickOpen.swift
+  h_6bb6240c74d11f 188
+Sources/WebWorkspace.swift
+  h_6bb6240c74d11f 71,78,92,161,170
+Sources/WhitelistPanel.swift
+  h_6bb6240c74d11f 12,19
+Sources/WorkspaceAppearance.swift
+  h_6bb6240c74d11f 34-60,70
+Sources/WorkspaceOverview.swift
+  h_6bb6240c74d11f 48
+Sources/WorkspacePreferences.swift
+  h_6bb6240c74d11f 4-29,124-129,152-153,157-161,163-212,232-233,235,250-251,253-255,257,260-292,324,351
+Sources/WorkspaceToolbar.swift
+  h_6bb6240c74d11f 35
+Tests/CodexHookInspectionTests.swift
+  h_6bb6240c74d11f 1-75
+Tests/DBoardControlInteractionTests.swift
+  h_6bb6240c74d11f 1-178
+Tests/DemandCopyResponsivenessTests.swift
+  h_6bb6240c74d11f 1-106
+Tests/DemandQuickOpenTests.swift
+  h_6bb6240c74d11f 146-148,178-221
+Tests/GlobalShortcutRecoveryTests.swift
+  h_6bb6240c74d11f 1-109
+Tests/SettingsAppearanceTests.swift
+  h_6bb6240c74d11f 1-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cf9f19fb0e7e7ab21ce224f07520c7947df3c02a",
+  "prompts": {},
+  "humans": {
+    "h_6bb6240c74d11f": {
+      "author": "zhouzihan <zzh02513336@taobao.com>"
+    }
+  }
+}
