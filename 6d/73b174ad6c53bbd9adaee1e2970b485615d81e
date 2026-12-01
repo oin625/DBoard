@@ -1,0 +1,94 @@
+CLITests/test_dboard_artifacts.py
+  h_6bb6240c74d11f 1-141
+Resources/skills/dboard-feedback/SKILL.md
+  h_6bb6240c74d11f 10-15,24-30
+Resources/skills/dboard-feedback/references/artifacts.md
+  h_6bb6240c74d11f 1-23
+Resources/skills/dboard-feedback/references/debug-page.md
+  h_6bb6240c74d11f 68
+Resources/skills/dboard-feedback/references/handoff.md
+  h_6bb6240c74d11f 65,94
+Resources/skills/dboard-feedback/references/incident.md
+  h_6bb6240c74d11f 73,76
+Resources/skills/dboard-feedback/references/technical-plan.md
+  h_6bb6240c74d11f 17-31,40,42
+Sources/ClipboardBoard.swift
+  h_6bb6240c74d11f 1602
+Sources/DBoardApp.swift
+  h_6bb6240c74d11f 164
+Sources/DBoardView.swift
+  h_6bb6240c74d11f 163-166,266-269,297,456,461,974-978,1003
+Sources/DemandArchive.swift
+  h_6bb6240c74d11f 8-17,163-201,205,207-211,222,224,227-228,230,236-238,241-288,290,292-294,296-299,301-318,320-324
+Sources/DemandArchiveView.swift
+  h_6bb6240c74d11f 14,70,124-125,170-174,176,188-192,276,372-389
+Sources/DemandArtifacts.swift
+  h_6bb6240c74d11f 1-105
+Sources/DemandCanvas.swift
+  h_6bb6240c74d11f 105-109,113-118,122-153,155,162-163,168-173,176-183
+Sources/DemandChanges.swift
+  h_6bb6240c74d11f 158
+Sources/DemandCycle.swift
+  h_6bb6240c74d11f 23-28
+Sources/DemandDelivery.swift
+  h_6bb6240c74d11f 541
+Sources/DemandFilters.swift
+  h_6bb6240c74d11f 48
+Sources/DemandItemEditor.swift
+  h_6bb6240c74d11f 55
+Sources/DemandListView.swift
+  h_6bb6240c74d11f 5-7
+Sources/DemandPrompt.swift
+  h_6bb6240c74d11f 239
+Sources/DemandQuickOpen.swift
+  h_6bb6240c74d11f 172,216-221,292-295,375-376,383-388,457
+Sources/DemandTechnicalPlanView.swift
+  h_6bb6240c74d11f 75
+Sources/DemandWorkspaceWindow.swift
+  h_6bb6240c74d11f 8-32,40,51,99-136
+Sources/ReplyInbox.swift
+  h_6bb6240c74d11f 326
+Sources/TryCapture.swift
+  h_6bb6240c74d11f 24
+Sources/TryHealthView.swift
+  h_6bb6240c74d11f 60
+Sources/TryLearningWorkflow.swift
+  h_6bb6240c74d11f 49
+Sources/TryQuickOpen.swift
+  h_6bb6240c74d11f 156,189-191,295-296
+Sources/WebWorkspace.swift
+  h_6bb6240c74d11f 161-165,214
+Sources/WorkspacePreferences.swift
+  h_6bb6240c74d11f 293
+Sources/WorkspaceReload.swift
+  h_6bb6240c74d11f 1-97
+Tests/DemandArchiveResponsivenessTests.swift
+  h_6bb6240c74d11f 1-133
+Tests/DemandDetailWindowTests.swift
+  h_6bb6240c74d11f 64,84-90,92-97
+Tests/DemandQuickOpenTests.swift
+  h_6bb6240c74d11f 586-648
+Tests/WorkspaceResponsivenessTests.swift
+  h_6bb6240c74d11f 1-123
+Tests/WorkspaceWindowDraggingTests.swift
+  h_6bb6240c74d11f 1-285
+Tools/README.md
+  h_6bb6240c74d11f 110-115
+Tools/dboard_ai.py
+  h_6bb6240c74d11f 31,688,996-1017,1653,1769-1776,1782,1834-1842,1883
+Tools/dboard_artifacts.py
+  h_6bb6240c74d11f 1-117
+install.sh
+  h_6bb6240c74d11f 50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6d73b174ad6c53bbd9adaee1e2970b485615d81e",
+  "prompts": {},
+  "humans": {
+    "h_6bb6240c74d11f": {
+      "author": "zhouzihan <zzh02513336@taobao.com>"
+    }
+  }
+}
