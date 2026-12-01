@@ -65,7 +65,7 @@ dboard-ai --cache <context 返回的本机缓存> report <本次 任务编号> \
   --stage debug-page-ready --debug-page '/实际模块路由' \
   --summary '调试页面及测试台入口已完成，构建通过，待真实环境联调。' \
   --details '说明实际覆盖的业务步骤、验证结果及下一步。' \
-  --handoff-file '/本机临时文件/本轮摘要.json' \
+  --handoff-file '/Users/zz/.claude/dboard-artifacts/D014/tmp/handoff.json' \
   --compression-decision skip --compression-reason '本轮已增量更新，尚未达到整体整理阈值' \
   --event-id '<本轮唯一编号>'
 ```

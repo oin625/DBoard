@@ -14,6 +14,21 @@ D板的技术方案由执行 AI 根据原咒言、全部追加变更、用户纠
 
 先通过 plan read 任务编号读取最新正文、revision和作者。用户编辑的正文保留其有效纠正，需求或代码冲突先说明，不用旧AI稿整篇覆盖。项目名保留实际工程名。
 
+## Excalidraw 绘图与文档引用
+
+画图使用本机 Excalidraw CLI。优先维护一个 `.excalidraw` 文件，在同一个画布中安排整体流程、关键交互或多个 frame；只有内容过大、缩放后不可读时才拆图。不能仅因有不同图型，就给同一需求拆出多份图源。
+
+图源和必要预览放在本需求的 artifacts.documents 目录内；已有图优先更新或整合，避免重复生成多份表达同一流程的图。D板会用内嵌 Excalidraw 编辑器打开本地 `.excalidraw` 文件，无需另建绘图页面或另装绘图工程。根据内容直接生成图源，或用 CLI 将 Mermaid 转成可编辑元素：
+
+```sh
+excalidraw mermaid '<定义文件>' --out '<本需求目录/图源.excalidraw>'
+excalidraw render '<本需求目录/图源.excalidraw>' --out '<本需求目录/预览.png>'
+```
+
+导出后实际查看预览，检查中文、连线、标签、阅读顺序和大小。需求对应的技术方案与正式交付技术文档必须引用这份图：嵌入同一图源导出的 PNG 或 SVG，并附 `.excalidraw` 图源入口，不另画一套文档专用图，也不能只列图的路径却没有正文展示。保存到 D板的方案使用能解析到本机图文件的引用，正式交付前核对图与文档中的接口、数据范围及最新业务规则一致。
+
+默认交付图源、必要预览和技术文档正文；未被用户要求时不额外生成 Word、PDF 或同内容的多份文档。图片及图源是文档的配套资料，不代表另一个交付任务，不自动提交或发布。
+
 ## 分支用途
 
 --repo 默认记录源开发工作树；预发兼容、集成或发布工作树使用 --repo-role integration 或 release，分开记录，不覆盖开发分支。名字含pre不必然是合并分支，必须结合来源及用途判断，不能只凭feature前缀判断。开发工作树明确时使用 --repo-role development。预发上的独有业务修复若应进入源开发分支，先确认并完成原任务授权的同步，再记录源分支；不能用改标签掩盖代码差异。
@@ -22,9 +37,9 @@ D板的技术方案由执行 AI 根据原咒言、全部追加变更、用户纠
 
 ## 保存
 
-执行 plan read 任务编号；写UTF-8 JSON文件：title、markdown、projects（每项name和branch）。用本机允许的文件工具写文件，再执行：
+执行 plan read 任务编号，按context返回的artifacts.commands.prepare准备目录；在artifacts.directories.temporary写UTF-8 JSON文件：title、markdown、projects（每项name和branch）。用本机允许的文件工具写文件，再执行：
 
-dboard-ai plan save D014 --file /绝对路径/technical-plan.json --expect-title 'show返回的标题' --expect-revision '最新需求revision' --expect-code '核对后的code_revision' --expect-plan 'plan read返回的plan.revision'
+dboard-ai plan save D014 --file '/Users/zz/.claude/dboard-artifacts/D014/tmp/technical-plan.json' --expect-title 'show返回的标题' --expect-revision '最新需求revision' --expect-code '核对后的code_revision' --expect-plan 'plan read返回的plan.revision'
 
 首次 --expect-plan 为 none。代码尚无法核实的设计草稿可省略 --expect-code，但不能提交开发交付。保存绑定当前需求、代码和工程分支，原子追加一句话记录，正文仅本地保存；不会自动上传钉钉或提交交付物。同内容重复保存不追加记录。保存冲突时重读并保留用户修改，不盲重试。已有方案仅重新核对代码时也须核对实际差异，不能未读代码就重绑。plan save自身已记录方案更新，不再重复report同一事件；普通业务进展仍遵循主Skill反馈。
 

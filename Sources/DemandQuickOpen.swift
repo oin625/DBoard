@@ -169,6 +169,7 @@ struct DemandQuickOpenView: View {
     @State private var appeared = false
     @State private var scopeNoticeVisible = false
     @State private var scopeNoticeHide: DispatchWorkItem?
+    @State private var pressedID: String?
 
     private var motion: Animation? { reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.12) }
     private var verticalTransition: AnyTransition {
@@ -212,6 +213,12 @@ struct DemandQuickOpenView: View {
         .animation(motion, value: appeared)
         .animation(motion, value: model.scope)
         .padding(20)
+        .overlay(alignment: .top) {
+            WorkspaceCardPointerArea().frame(height: 20).accessibilityHidden(true)
+        }
+        .overlay(alignment: .bottom) {
+            WorkspaceCardPointerArea().frame(height: 20).accessibilityHidden(true)
+        }
         .onAppear { appeared = true }
         .onChange(of: model.scope) { old, new in
             guard old != new else { return }
@@ -282,7 +289,10 @@ struct DemandQuickOpenView: View {
             }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .clipShape(RoundedRectangle(cornerRadius: 23))
                 .contentShape(RoundedRectangle(cornerRadius: 23))
-        }.buttonStyle(DBoardPlainButtonStyle()).accessibilityIdentifier("quick-open-card-" + entry.id)
+        }.buttonStyle(DBoardPlainButtonStyle())
+            .overlay { pointerArea(for: entry) }
+            .opacity(pressedID == entry.id ? 0.72 : 1)
+            .accessibilityIdentifier("quick-open-card-" + entry.id)
             .accessibilityLabel(entry.id + " " + entry.item.displayTitle + "，回车打开详情")
     }
 
@@ -362,10 +372,18 @@ struct DemandQuickOpenView: View {
                 }
                 .contentShape(RoundedRectangle(cornerRadius: 14))
         }.buttonStyle(DBoardPlainButtonStyle()).id(entry.id)
+            .overlay { pointerArea(for: entry) }
+            .opacity(pressedID == entry.id ? 0.72 : 1)
             .accessibilityIdentifier("quick-open-card-" + entry.id)
             .accessibilityLabel(entry.id + " " + entry.item.displayTitle + "，回车打开详情")
             .accessibilityAddTraits(chosen ? .isSelected : [])
             .animation(motion, value: model.selectedID)
+    }
+
+    private func pointerArea(for entry: DemandQuickOpenEntry) -> some View {
+        WorkspaceCardPointerArea(activate: { open(entry) }, pressChanged: { pressed in
+            pressedID = pressed ? entry.id : nil
+        }).accessibilityHidden(true)
     }
 
     private var emptyState: some View {
@@ -436,6 +454,7 @@ final class DemandQuickOpenWindowController: NSObject, NSWindowDelegate {
         panel.contentView = NSHostingView(rootView: DemandQuickOpenView(model: model,
             open: { [weak self] in self?.open($0) }, close: { [weak self] in self?.close() })
             .environmentObject(theme))
+        if let surface = panel.contentView { WorkspaceNativeHitSurface.install(in: surface, cornerRadius: 23, inset: 20) }
         window = panel
         vm.$items.receive(on: RunLoop.main).sink { [weak self, weak vm] items in
             guard let self, let vm else { return }

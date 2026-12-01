@@ -5,6 +5,31 @@ final class DemandWorkspaceWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 
+    override func sendEvent(_ event: NSEvent) {
+        // Resolve explicit header handles before the SwiftUI host can consume the press.
+        // Their handler delegates the complete drag to AppKit; other controls keep normal routing.
+        if event.type == .leftMouseDown, attachedSheet == nil,
+           let target = dragArea(at: event.locationInWindow) {
+            target.mouseDown(with: event)
+            return
+        }
+        super.sendEvent(event)
+    }
+
+    private func dragArea(at point: NSPoint) -> DemandWindowDragView? {
+        func find(in view: NSView) -> DemandWindowDragView? {
+            guard !view.isHiddenOrHasHiddenAncestor else { return nil }
+            if view is NSClipView, !view.bounds.contains(view.convert(point, from: nil)) { return nil }
+            if let area = view as? DemandWindowDragView,
+               area.bounds.contains(area.convert(point, from: nil)) { return area }
+            for child in view.subviews.reversed() {
+                if let area = find(in: child) { return area }
+            }
+            return nil
+        }
+        return contentView.flatMap { find(in: $0) }
+    }
+
     override func performClose(_ sender: Any?) {
         guard delegate?.windowShouldClose?(self) != false else { return }
         close()
@@ -12,9 +37,7 @@ final class DemandWorkspaceWindow: NSWindow {
 
     func setContent(_ controller: NSViewController) {
         contentViewController = controller
-        contentView?.wantsLayer = true
-        contentView?.layer?.cornerRadius = 20
-        contentView?.layer?.masksToBounds = true
+        if let contentView { WorkspaceNativeHitSurface.install(in: contentView, cornerRadius: 20) }
     }
 
     init(contentRect: NSRect) {
@@ -25,6 +48,7 @@ final class DemandWorkspaceWindow: NSWindow {
         backgroundColor = .clear
         hasShadow = false
         hidesOnDeactivate = false
+        isMovable = true
         isMovableByWindowBackground = true
     }
 }
@@ -70,5 +94,43 @@ final class DemandWindowCentering {
     deinit {
         if let resizeObserver { NotificationCenter.default.removeObserver(resizeObserver) }
         if let interactionMonitor { NSEvent.removeMonitor(interactionMonitor) }
+    }
+}
+
+enum WorkspaceNativeHitSurface {
+    static let layerName = "dboard-native-hit-surface"
+
+    /// A native base keeps visually empty material from passing clicks to a lower window.
+    /// An inset base sits behind the hosting layer, preserving transparent launcher padding and shadows.
+    static func install(in view: NSView, cornerRadius: CGFloat = 0, inset: CGFloat = 0) {
+        MainActor.assumeIsolated { installOnMain(in: view, cornerRadius: cornerRadius, inset: inset) }
+    }
+
+    @MainActor
+    private static func installOnMain(in view: NSView, cornerRadius: CGFloat, inset: CGFloat) {
+        view.wantsLayer = true
+        guard let layer = view.layer else { return }
+        let color = NSColor.windowBackgroundColor.withAlphaComponent(0.12).cgColor
+        if inset == 0 {
+            layer.backgroundColor = color
+            if cornerRadius > 0 {
+                layer.cornerRadius = cornerRadius
+                layer.masksToBounds = true
+            }
+            return
+        }
+        guard let container = view.superview else { return }
+        container.wantsLayer = true
+        guard let parent = container.layer else { return }
+        let backing = parent.sublayers?.first { $0.name == layerName } ?? CALayer()
+        if backing.superlayer == nil {
+            backing.name = layerName
+            parent.insertSublayer(backing, at: 0)
+        }
+        backing.frame = view.frame.insetBy(dx: inset, dy: inset)
+        backing.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+        backing.cornerRadius = cornerRadius
+        backing.masksToBounds = true
+        backing.backgroundColor = color
     }
 }

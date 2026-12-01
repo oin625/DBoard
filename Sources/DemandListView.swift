@@ -2,7 +2,9 @@ import SwiftUI
 
 enum DemandSearch {
     static func matches(_ item: DItem, query: String) -> Bool {
-        let terms = query.trimmed.lowercased().split(whereSeparator: \.isWhitespace)
+        let trimmed = query.trimmed
+        guard !trimmed.isEmpty else { return true }
+        let terms = trimmed.lowercased().split(whereSeparator: \.isWhitespace)
         let text = ([item.id, item.project, item.displayTitle, item.title, item.branch ?? "", item.reqFlow?.no ?? "", item.kind.rawValue]
             + item.milestones.map { $0.fullContent }).joined(separator: " ").lowercased()
         return terms.allSatisfy { text.contains($0) }

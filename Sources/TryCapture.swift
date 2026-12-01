@@ -21,6 +21,7 @@ struct TryCaptureComposer: View {
             HStack {
                 Text(kind == .digestion ? "开启一个学习主题" : "记个想法").dboardFont(size: 13, weight: .medium)
                     .foregroundStyle(theme.current.accentSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading).demandWindowDraggableHeader()
                 Spacer()
                 if let close {
                     Button(action: close) { Image(systemName: "xmark") }

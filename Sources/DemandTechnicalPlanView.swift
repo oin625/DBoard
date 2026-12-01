@@ -72,6 +72,7 @@ struct DemandTechnicalPlanEditor: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text(original?.title ?? "技术方案").dboardFont(size: 17, weight: .semibold)
+                    .frame(maxWidth: .infinity, alignment: .leading).demandWindowDraggableHeader()
                 Spacer()
                 Picker("展示方式", selection: $editing) {
                     Text("预览").tag(false)

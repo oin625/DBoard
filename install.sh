@@ -47,6 +47,7 @@ cp "$SCRIPT_DIR/Tools/dboard_learning.py" "$RESOURCES_DIR/CLI/dboard_learning.py
 cp "$SCRIPT_DIR/Tools/dboard_learning_knowledge.py" "$RESOURCES_DIR/CLI/dboard_learning_knowledge.py"
 cp "$SCRIPT_DIR/Tools/dboard_code.py" "$RESOURCES_DIR/CLI/dboard_code.py"
 cp "$SCRIPT_DIR/Tools/dboard_worktrees.py" "$RESOURCES_DIR/CLI/dboard_worktrees.py"
+cp "$SCRIPT_DIR/Tools/dboard_artifacts.py" "$RESOURCES_DIR/CLI/dboard_artifacts.py"
 cp "$SCRIPT_DIR/Tools/dboard_plan.py" "$RESOURCES_DIR/CLI/dboard_plan.py"
 cp "$SCRIPT_DIR/Tools/dboard_handoff.py" "$RESOURCES_DIR/CLI/dboard_handoff.py"
 cp "$SCRIPT_DIR/Tools/dboard_knowledge.py" "$RESOURCES_DIR/CLI/dboard_knowledge.py"

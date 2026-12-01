@@ -290,6 +290,7 @@ private final class SettingsWindowSkinView: NSView {
         window.toolbarStyle = .unified
         window.isOpaque = !palette.nativeBlur
         window.backgroundColor = palette.nativeBlur ? .clear : NSColor(palette.background)
+        if let surface = window.contentView { WorkspaceNativeHitSurface.install(in: surface) }
     }
 }
 

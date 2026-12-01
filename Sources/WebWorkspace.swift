@@ -158,7 +158,11 @@ struct WebWorkspaceQuickOpenView: View {
                                         .matchedGeometryEffect(id: "page-choice", in: selection)
                                 }
                             }.contentShape(RoundedRectangle(cornerRadius: 17))
-                    }.buttonStyle(DBoardPlainButtonStyle()).accessibilityIdentifier("webworkspace-card-" + page.id)
+                    }.buttonStyle(DBoardPlainButtonStyle())
+                        .overlay {
+                            WorkspaceCardPointerArea(activate: { model.selected = page; enter(page) }).accessibilityHidden(true)
+                        }
+                        .accessibilityIdentifier("webworkspace-card-" + page.id)
                         .accessibilityAddTraits(model.selected == page ? .isSelected : [])
                 }
             }
@@ -207,6 +211,7 @@ final class WebWorkspaceQuickOpenWindowController: NSObject, NSWindowDelegate {
         panel.delegate = self
         panel.contentView = NSHostingView(rootView: WebWorkspaceQuickOpenView(model: model, preferences: preferences,
             enter: { [weak self] in self?.enter($0) }).environmentObject(ThemeManager.shared).environmentObject(FontManager.shared))
+        if let surface = panel.contentView { WorkspaceNativeHitSurface.install(in: surface, cornerRadius: 20) }
         window = panel
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }

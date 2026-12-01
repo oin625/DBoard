@@ -28,6 +28,7 @@ import dboard_handoff
 import dboard_knowledge
 import dboard_plan
 import dboard_worktrees
+import dboard_artifacts
 
 
 class CLIError(Exception):
@@ -684,6 +685,7 @@ def describe(block, item_id, cache, start):
         "handoff_notes": dboard_handoff.text(data.get("交接补充", ""), "user handoff notes"),
         "revision": revision(block),
         "worktrees": dboard_worktrees.summary(cache, item_id),
+        "artifacts": dboard_artifacts.describe(cache, item_id),
         "location": {"cache": str(cache), "heading_line": start + 1},
     }
     item["kind"] = kind
@@ -991,6 +993,28 @@ def task_context(block, item, cache, change_id=None, task="continue", full=False
         result["context"] = CHAT_PRIVACY_MESSAGE + "\n\n" + result["context"]
         result["feedback_instructions"] = CHAT_PRIVACY_MESSAGE + "\n\n" + result["feedback_instructions"]
     result["item"]["worktrees"] = item["worktrees"]
+    artifact_cli = dboard_handoff.task_cli(item, cache)
+    artifacts = dict(item["artifacts"], commands={
+        "prepare": shlex.join(artifact_cli + ["artifacts", "prepare", item["id"]]),
+        "list": shlex.join(artifact_cli + ["artifacts", "list", item["id"]]),
+    })
+    result["artifacts"] = artifacts
+    result["item"]["artifacts"] = artifacts
+    result["reference_commands"]["artifacts"] = shlex.join([artifact_cli[0], "guide", "--topic", "artifacts"])
+    result.setdefault("context_sources", []).append({
+        "section": "artifacts", "topic": "本需求的过程文件",
+        "when_to_read": "需要查找已有脚本、查询结果、证据或文档时，按需列文件再读所需内容",
+        "read_command": artifacts["commands"]["list"],
+    })
+    result["context"] += ("\n## 过程文件\n本需求AI产生的临时脚本、回写JSON、日志、查询结果、截图和文档统一放在：" +
+        artifacts["directory"] + "。tmp放一次性文件，evidence放需要保留的证据，docs放文档；" +
+        "生成文件前执行 " + artifacts["commands"]["prepare"] +
+        "。换AI、追加变更及CR沿用这个目录，新版本使用自己的编号目录；代码和构建产物仍在原仓库。" +
+        "旧资料按原路径读取，不自动移动或清理。文件内容按需读取：" + artifacts["commands"]["list"])
+    if artifacts.get("migration"):
+        result["context"] += ("\n最近资料整理：" + artifacts["migration"]["summary"] +
+            "。文件去向及旧路径兼容记录：" + artifacts["migration"]["record_path"] +
+            "；这只是资料整理，不代表新增业务需求、完成开发或重新验收。")
     if cache.name == "dboard-archive-cache.md":
         prefix = shlex.join(dboard_handoff.task_cli(item, cache))
         result["task_command_prefix"] = prefix
@@ -1626,7 +1650,7 @@ def main(argv=None):
     parser.add_argument("--archive-revision", help="Read or review the exact completed snapshot selected in DBoard")
     sub = parser.add_subparsers(dest="command", required=True)
     guide = sub.add_parser("guide", help="Read the core Skill or one reference on demand")
-    guide.add_argument("--topic", choices=("handoff", "feedback", "debug-page", "incident", "code-review", "technical-plan", "worktrees"))
+    guide.add_argument("--topic", choices=("handoff", "feedback", "debug-page", "incident", "code-review", "technical-plan", "worktrees", "artifacts"))
     show = sub.add_parser("show", help="Read one demand and its current revision")
     show.add_argument("id")
     show.add_argument("--full", action="store_true", help="Explicitly include complete history and details")
@@ -1742,12 +1766,20 @@ def main(argv=None):
         tree.add_argument("id")
         if mode == "cleanup":
             tree.add_argument("--expect-preview", required=True, help="Exact token from a fresh preview; never uses --force")
+    artifacts = sub.add_parser("artifacts", help="Prepare or list the unified local task files")
+    artifacts_sub = artifacts.add_subparsers(dest="artifacts_command", required=True)
+    for mode in ("prepare", "list"):
+        files = artifacts_sub.add_parser(mode)
+        files.add_argument("id")
+        if mode == "list":
+            files.add_argument("--limit", type=int, default=100)
+            files.add_argument("--offset", type=int, default=0)
     sub.add_parser("sync", help="Retry remote sync of the default cache without adding feedback again")
     try:
         args = parser.parse_args(argv)
         cache = Path(args.cache).expanduser().resolve()
         if args.archive_revision is not None and (cache.name != "dboard-archive-cache.md" or
-                args.command not in ("show", "context", "history", "inspect", "report", "plan") or
+                args.command not in ("show", "context", "history", "inspect", "report", "plan", "artifacts") or
                 not re.fullmatch(r"[0-9a-f]{64}", args.archive_revision)):
             raise CLIError("INVALID_ARGUMENT", "请使用D板为归档快照生成的完整命令")
         if args.command == "guide":
@@ -1799,6 +1831,15 @@ def main(argv=None):
             except ValueError:
                 raise CLIError("DELIVERY_FAILED", "交付结果暂时无法读取，请在D板核对，不重复提交")
             return result.returncode
+        elif args.command == "artifacts":
+            with open(str(cache) + ".lock", "a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_SH)
+                read_task(cache, args.id, args.archive_revision)
+            if args.artifacts_command == "prepare":
+                result = {"artifacts": dboard_artifacts.prepare(cache, args.id)}
+            else:
+                result = dboard_artifacts.list_files(cache, args.id, args.limit, args.offset)
+            emit(dict(result, success=True, id=args.id))
         elif args.command == "worktree":
             emit(dboard_worktrees.command(cache, args))
         elif args.command == "plan":
@@ -1839,7 +1880,7 @@ def main(argv=None):
             emit({"success": sync["success"], "sync": sync})
             return 0 if sync["success"] else 3
         return 0
-    except (CLIError, dboard_handoff.HandoffError, dboard_knowledge.KnowledgeError, dboard_plan.PlanError, dboard_worktrees.WorktreeError) as error:
+    except (CLIError, dboard_handoff.HandoffError, dboard_knowledge.KnowledgeError, dboard_plan.PlanError, dboard_worktrees.WorktreeError, dboard_artifacts.ArtifactError) as error:
         emit({"success": False, "local_saved": False, "error": {"code": error.code, "message": str(error)}})
         return 2
     except (OSError, UnicodeError, ValueError):

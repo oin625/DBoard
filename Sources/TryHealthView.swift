@@ -57,7 +57,7 @@ struct TryHealthView: View {
                             .demandButtonStyle(TryControlStyle()).accessibilityLabel("返回")
                     }
                     VStack(alignment: .leading, spacing: 5) {
-                        Text("健康").dboardFont(size: 26, weight: .semibold)
+                        Text("健康").dboardFont(size: 26, weight: .semibold).demandWindowDraggableHeader()
                         Text(now, format: .dateTime.month().day().weekday())
                             .dboardFont(size: 12).foregroundStyle(theme.current.textSecondary)
                     }

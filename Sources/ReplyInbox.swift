@@ -323,6 +323,7 @@ final class ReplyInboxWindowController {
         let _needsTransparent = ThemeManager.shared.current.nativeBlur
         win.isOpaque = !_needsTransparent
         win.backgroundColor = _needsTransparent ? .clear : .windowBackgroundColor
+        if let surface = win.contentView { WorkspaceNativeHitSurface.install(in: surface) }
         win.contentMinSize = NSSize(width: 420, height: 380)
         win.contentMaxSize = NSSize(width: 2600, height: 2200)
         win.setFrameAutosaveName("DBoardReplyInboxWindow")

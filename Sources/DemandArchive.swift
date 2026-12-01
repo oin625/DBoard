@@ -5,7 +5,16 @@ struct ArchivedDemand: Identifiable {
     let block: [String]
     let original: [String]?
     let priority: ItemPriority
-    var id: String { ContentRevision.hash(block.joined(separator: "\n")) }
+    let id: String
+
+    init(block: [String], original: [String]?, priority: ItemPriority, item: DItem) {
+        self.block = block
+        self.original = original
+        self.priority = priority
+        self.item = item
+        // Identity is immutable: do not hash the full history on every layout pass.
+        self.id = ContentRevision.hash(block.joined(separator: "\n"))
+    }
     var projection: [String]? {
         guard original != nil else { return nil }
         return try? DemandOverview.archiveBlock(block)
@@ -151,12 +160,55 @@ final class DemandArchiveStore: ObservableObject {
     private let cache: URL
     private let journalURL: URL
     private let allowsRemote: Bool
+    private let remoteReader: () throws -> String
+    private let workQueue = DispatchQueue(label: "dboard.archive.read", qos: .userInitiated)
+    private(set) var localReadPending = false
+    private var generation: UInt64 = 0
+    private var loadedVersion: LocalVersion?
+    private var lastRefreshStarted: Date?
+
+    private struct FileVersion: Equatable {
+        let modified: Date?
+        let size: UInt64?
+        let inode: UInt64?
+
+        init(_ url: URL) {
+            let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+            modified = attributes?[.modificationDate] as? Date
+            size = (attributes?[.size] as? NSNumber)?.uint64Value
+            inode = (attributes?[.systemFileNumber] as? NSNumber)?.uint64Value
+        }
+    }
+
+    private struct LocalVersion: Equatable {
+        let cache: FileVersion
+        let journal: FileVersion
+        let reviews: FileVersion
+
+        init(cache: URL, journal: URL) {
+            self.cache = FileVersion(cache)
+            self.journal = FileVersion(journal)
+            reviews = FileVersion(cache.deletingLastPathComponent().appendingPathComponent("dboard-archive-code-reviews.json"))
+        }
+    }
+
+    private struct Snapshot {
+        let version: LocalVersion
+        let records: [ArchivedDemand]
+        let reviews: [ArchivedCodeReview]
+        let error: String?
+        let readAt: Date?
+    }
 
     init(cache: URL = URL(fileURLWithPath: NSHomeDirectory() + "/.claude/dboard-archive-cache.md"),
          journalURL: URL = URL(fileURLWithPath: NSHomeDirectory() + "/.claude/dboard-archive-journal.json"),
-         allowsRemote: Bool = true) {
+         allowsRemote: Bool = true, remoteReader: @escaping () throws -> String = DemandArchive.readRemote) {
         self.cache = cache; self.journalURL = journalURL; self.allowsRemote = allowsRemote
-        reloadLocal()
+        self.remoteReader = remoteReader
+        // The production store is created while the home is rendering.
+        // Explicit offline stores retain synchronous loading for callers that need a snapshot.
+        if allowsRemote { loadLocalIfNeeded() }
+        else { reloadLocal() }
     }
 
     func review(for record: ArchivedDemand) -> ArchivedCodeReview? {
@@ -167,50 +219,109 @@ final class DemandArchiveStore: ObservableObject {
         return notes.last { $0.sourceRevision == projection }
     }
 
-    func reloadLocal() {
+    private static func readSnapshot(cache: URL, journalURL: URL, fallback: [ArchivedDemand], version: LocalVersion) -> Snapshot {
         let reviewURL = cache.deletingLastPathComponent().appendingPathComponent("dboard-archive-code-reviews.json")
+        let reviews: [ArchivedCodeReview]
         if let data = try? Data(contentsOf: reviewURL),
            let file = try? JSONDecoder().decode(ArchivedCodeReview.File.self, from: data), file.version == 1 {
-            reviewNotes = file.records
-        } else { reviewNotes = [] }
+            reviews = file.records
+        } else { reviews = [] }
         let journal = ArchiveJournal(url: journalURL)
-        var remote = records
+        var remote = fallback
         var readError: String?
         do {
             remote = FileManager.default.fileExists(atPath: cache.path)
                 ? try DemandArchive.parse(String(contentsOf: cache, encoding: .utf8)) : []
         } catch { readError = error.localizedDescription }
-        records = DemandArchive.merged(remote, journal: journal)
-        error = !journal.readable ? "本机归档恢复记录无法读取；当前仅显示可读取的归档" : readError
-        readAt = (try? cache.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        return Snapshot(version: version, records: DemandArchive.merged(remote, journal: journal), reviews: reviews,
+            error: !journal.readable ? "本机归档恢复记录无法读取；当前仅显示可读取的归档" : readError,
+            readAt: version.cache.modified)
     }
 
-    func refresh() {
-        reloadLocal()
-        guard allowsRemote, !loading else { return }
-        loading = true
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let result = Result { try DemandArchive.readRemote() }
+    private func apply(_ snapshot: Snapshot) {
+        loadedVersion = snapshot.version
+        records = snapshot.records
+        reviewNotes = snapshot.reviews
+        error = snapshot.error
+        readAt = snapshot.readAt
+    }
+
+    /// Used after an explicit local mutation when its caller needs the updated snapshot immediately.
+    func reloadLocal() {
+        let version = LocalVersion(cache: cache, journal: journalURL)
+        guard loadedVersion != version else { return }
+        generation &+= 1
+        localReadPending = false
+        apply(Self.readSnapshot(cache: cache, journalURL: journalURL, fallback: records, version: version))
+    }
+
+    /// Navigation never reads or parses files on the UI thread, and unchanged files publish nothing.
+    func loadLocalIfNeeded() {
+        guard !localReadPending else { return }
+        localReadPending = true
+        generation &+= 1
+        let request = generation
+        let cache = self.cache, journalURL = self.journalURL
+        let knownVersion = loadedVersion, fallback = records
+        workQueue.async { [weak self] in
+            let version = LocalVersion(cache: cache, journal: journalURL)
+            let snapshot = knownVersion == version ? nil
+                : Self.readSnapshot(cache: cache, journalURL: journalURL, fallback: fallback, version: version)
+            let stable = version == LocalVersion(cache: cache, journal: journalURL)
             DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.loading = false
-                do {
+                guard let self, self.generation == request else { return }
+                self.localReadPending = false
+                guard stable else { self.loadLocalIfNeeded(); return }
+                if let snapshot { self.apply(snapshot) }
+            }
+        }
+    }
+
+    /// Automatic visits share a five-minute refresh window; the refresh button always forces a request.
+    func refreshIfNeeded(now: Date = Date()) {
+        loadLocalIfNeeded()
+        guard lastRefreshStarted.map({ now.timeIntervalSince($0) < 300 }) != true else { return }
+        refresh(now: now)
+    }
+
+    func refresh(now: Date = Date()) {
+        loadLocalIfNeeded()
+        guard allowsRemote, !loading else { return }
+        lastRefreshStarted = now
+        loading = true
+        let request = generation
+        let cache = self.cache, journalURL = self.journalURL, fallback = records
+        let reader = remoteReader
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = Result { try reader() }
+            guard let self else { return }
+            self.workQueue.async { [weak self] in
+                let prepared = Result { () throws -> Snapshot in
                     let content = try result.get()
-                    let parsed = try DemandArchive.parse(content)
-                    let journal = ArchiveJournal(url: self.journalURL)
-                    try FileManager.default.createDirectory(at: self.cache.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    try content.write(to: self.cache, atomically: true, encoding: .utf8)
-                    self.records = DemandArchive.merged(parsed, journal: journal)
-                    self.readAt = Date()
-                    self.error = journal.readable ? nil : "本机归档恢复记录无法读取；当前显示钉钉归档"
-                    for kind in DemandKind.allCases {
-                        let maximum = self.records.filter { $0.item.id.hasPrefix(kind.idPrefix) }
-                            .compactMap { DemandNumbering.number($0.item.id) }.max() ?? 0
-                        if maximum > UserDefaults.standard.integer(forKey: kind.counterKey) {
-                            UserDefaults.standard.set(maximum, forKey: kind.counterKey)
+                    // Validate before replacing a good offline cache.
+                    _ = try DemandArchive.parse(content)
+                    try FileManager.default.createDirectory(at: cache.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try content.write(to: cache, atomically: true, encoding: .utf8)
+                    let version = LocalVersion(cache: cache, journal: journalURL)
+                    return Self.readSnapshot(cache: cache, journalURL: journalURL, fallback: fallback, version: version)
+                }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    self.loading = false
+                    do {
+                        let snapshot = try prepared.get()
+                        for kind in DemandKind.allCases {
+                            let maximum = snapshot.records.filter { $0.item.id.hasPrefix(kind.idPrefix) }
+                                .compactMap { DemandNumbering.number($0.item.id) }.max() ?? 0
+                            if maximum > UserDefaults.standard.integer(forKey: kind.counterKey) {
+                                UserDefaults.standard.set(maximum, forKey: kind.counterKey)
+                            }
                         }
-                    }
-                } catch { self.error = error.localizedDescription }
+                        // A local mutation during the remote read wins; reload the merged files in the background.
+                        guard self.generation == request else { self.loadLocalIfNeeded(); return }
+                        self.apply(snapshot)
+                    } catch { self.error = error.localizedDescription }
+                }
             }
         }
     }

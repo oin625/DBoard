@@ -161,6 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         win.isOpaque = !needsTransparent
         win.backgroundColor = needsTransparent ? .clear : NSColor(ThemeManager.shared.current.background)
         win.contentViewController = hosting
+        if let surface = win.contentView { WorkspaceNativeHitSurface.install(in: surface) }
 
         // Update backing without recreating the hosting view or losing editor state.
         NotificationCenter.default.addObserver(forName: .dboardThemeChanged,

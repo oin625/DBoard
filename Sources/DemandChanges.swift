@@ -155,6 +155,7 @@ struct DemandChangesEditor: View {
             HStack {
                 Label("追加变更咒言", systemImage: "wand.and.stars")
                     .dboardFont(size: 15, weight: .semibold)
+                    .frame(maxWidth: .infinity, alignment: .leading).demandWindowDraggableHeader()
                 Spacer()
                 Button("关闭", action: requestClose).keyboardShortcut(.cancelAction)
             }

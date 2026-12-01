@@ -70,10 +70,10 @@ dboard-ai incident close P001 \
 dboard-ai report 任务编号 \
   --expect-title '最新标题' --expect-revision '最新任务revision' \
   --summary '本轮已确认的结果。' --details '依据及下一步。' \
-  --handoff-file '/本机临时文件/接续状态.json' \
+  --handoff-file '/Users/zz/.claude/dboard-artifacts/P001/tmp/handoff.json' \
   --compression-decision skip --compression-reason '当前状态足够接续，没有过时或重复结论。' \
   --experience-decision create --experience-reason '本次查法经证据核对，可供同类问题复用。' \
-  --experience-file '/本机临时文件/经验.json' \
+  --experience-file '/Users/zz/.claude/dboard-artifacts/P001/tmp/experience.json' \
   --event-id '本轮唯一编号'
 ```
 

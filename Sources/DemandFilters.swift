@@ -45,7 +45,7 @@ extension DBoardViewModel {
     var knownDemandCount: Int { Set(items.map(\.id) + demandArchives.records.map { $0.item.id }).count }
 
     func showDemands(_ filter: DemandFilter = .all) {
-        if [.all, .completed, .incidents].contains(filter) { demandArchives.reloadLocal() }
+        if [.all, .completed, .incidents].contains(filter) { demandArchives.loadLocalIfNeeded() }
         demandFilter = filter; demandQuery = ""; selectedID = nil; workspacePage = .demands
     }
 }

@@ -61,7 +61,7 @@ final class DemandDetailWindowTests: XCTestCase {
     }
 
     @MainActor
-    func testTopDragMovesWindowAndLaterLayoutDoesNotSnapItBack() throws {
+    func testTopStartsNativeDragAndUserPlacementSurvivesLaterLayout() throws {
         _ = NSApplication.shared
         let vm = DBoardViewModel(loadCache: false)
         let selected = item("D883", title: "拖动独立需求窗口")
@@ -81,27 +81,22 @@ final class DemandDetailWindowTests: XCTestCase {
         let rootPoint = root.superview?.convert(local, from: nil) ?? local
         XCTAssertTrue(root.hitTest(rootPoint) === drag, "The top padding must accept native window dragging")
         let startFrame = window.frame
-        @MainActor func mouse(_ type: NSEvent.EventType, at location: NSPoint) -> NSEvent {
-            NSEvent.mouseEvent(with: type, location: location, modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)!
-        }
-        let down = mouse(.leftMouseDown, at: local)
-        let moved = NSPoint(x: local.x + 100, y: local.y - 60)
-        let motion = mouse(.leftMouseDragged, at: moved)
-        let up = mouse(.leftMouseUp, at: moved)
+        let nativeDrag = drag.beginWindowDrag
+        defer { drag.beginWindowDrag = nativeDrag }
+        var requestedWindow: NSWindow?
+        drag.beginWindowDrag = { value, _ in requestedWindow = value }
+        let down = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: local, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
         NSApp.postEvent(down, atStart: false)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { NSApp.postEvent(motion, atStart: false) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { NSApp.postEvent(up, atStart: false) }
-        for _ in 0..<3 {
-            let event = try XCTUnwrap(NSApp.nextEvent(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp],
-                until: Date().addingTimeInterval(1), inMode: .default, dequeue: true))
-            NSApp.sendEvent(event)
-        }
+        let event = try XCTUnwrap(NSApp.nextEvent(matching: .leftMouseDown,
+            until: Date().addingTimeInterval(1), inMode: .default, dequeue: true))
+        NSApp.sendEvent(event)
+        XCTAssertTrue(requestedWindow === window, "The top handle must delegate movement to AppKit")
+        // Simulate a user-chosen placement independently of AppKit's own tracking loop.
+        window.setFrameOrigin(NSPoint(x: startFrame.minX + 100, y: startFrame.minY - 60))
         settle()
         let frame = window.frame
-        XCTAssertGreaterThan(abs(frame.minX - startFrame.minX) + abs(frame.minY - startFrame.minY), 20,
-                             "Dragging the top padding must actually move the native window")
         window.setContentSize(NSSize(width: frame.width + 10, height: frame.height + 10))
         settle()
         XCTAssertEqual(window.frame.minX, frame.minX, accuracy: 1)

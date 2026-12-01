@@ -52,6 +52,7 @@ struct DemandItemEditor: View {
                     .foregroundStyle(.secondary).padding(.horizontal, 9).padding(.vertical, 5)
                     .background(.quaternary.opacity(0.45), in: Capsule())
             }.padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 18)
+                .demandWindowDraggableHeader()
             ScrollView {
                 DItemEditForm(draft: draft, isNew: isNew, onSave: { _ in save() }, onCancel: requestClose,
                     onDraftChange: { value in

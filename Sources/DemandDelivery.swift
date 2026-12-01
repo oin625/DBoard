@@ -538,7 +538,7 @@ struct DemandDeliveryPreviewView: View {
                 Text(plan.link.no + " · " + plan.item.displayTitle)
                     .dboardFont(size: 12).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-            }
+            }.demandWindowDraggableHeader()
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text("开发工程与分支").dboardFont(size: 12, weight: .semibold)

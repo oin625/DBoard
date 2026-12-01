@@ -153,6 +153,7 @@ struct TryQuickOpenView: View {
         }
         .onDisappear { noticeHide?.cancel() }
         .background(WorkspaceSwipeBridge { model.moveScope($0) })
+        .overlay(alignment: .top) { DemandWindowDragArea().frame(height: 18).accessibilityHidden(true) }
         .dboardThemeAccent()
     }
     private var verticalTransition: AnyTransition {
@@ -185,7 +186,9 @@ struct TryQuickOpenView: View {
                 }.dboardFont(size: 11).foregroundStyle(.secondary)
             }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .contentShape(RoundedRectangle(cornerRadius: 23))
-        }.buttonStyle(DBoardPlainButtonStyle()).accessibilityIdentifier("try-quick-card-" + entry.id)
+        }.buttonStyle(DBoardPlainButtonStyle())
+            .overlay { WorkspaceCardPointerArea(activate: { open(entry.id) }).accessibilityHidden(true) }
+            .accessibilityIdentifier("try-quick-card-" + entry.id)
     }
     private func learningContent(_ entry: TryEntry) -> some View {
         let summary = TryLearningQuickSummary(entry)
@@ -289,6 +292,8 @@ final class TryQuickOpenWindowController: NSObject, NSWindowDelegate {
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]; panel.delegate = self
         panel.contentView = NSHostingView(rootView: TryQuickOpenView(model: model, store: store,
             open: { [weak self] in self?.open($0) }, create: { [weak self] in self?.create($0) }, openHealth: { [weak self] in self?.openHealth() }).environmentObject(theme))
+        // This host fits the 412 × 410 card directly; unlike demand quick-open it has no outer padding.
+        if let surface = panel.contentView { WorkspaceNativeHitSurface.install(in: surface, cornerRadius: 23) }
         window = panel
         subscription = store.$document.receive(on: RunLoop.main).sink { [weak self] in self?.model.update($0.entries) }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in

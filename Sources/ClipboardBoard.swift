@@ -1599,6 +1599,7 @@ final class ClipboardBoardWindowController {
         let _needsTransparent = ThemeManager.shared.current.nativeBlur
         win.isOpaque = !_needsTransparent
         win.backgroundColor = _needsTransparent ? .clear : .windowBackgroundColor
+        if let surface = win.contentView { WorkspaceNativeHitSurface.install(in: surface) }
         win.level = .floating
         win.isFloatingPanel = true
         win.hidesOnDeactivate = false   // app 始终"未激活", 此值为 true 面板会一直隐身

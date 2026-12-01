@@ -11,6 +11,7 @@ struct DemandArchiveSection: View {
     var collapsible = false
     @State private var sectionExpanded = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.demandFloatingCanvas) private var floatingCanvas
     @State private var historyExpanded: Set<String> = []
     @State private var reviewExpanded: Set<String> = []
     @State private var query = ""
@@ -66,7 +67,7 @@ struct DemandArchiveSection: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        DemandArchiveStack(lazy: !embedded) {
             HStack {
                 if collapsible {
                     Button {
@@ -120,8 +121,8 @@ struct DemandArchiveSection: View {
         }
         .padding(16)
         .onAppear {
-            store.reloadLocal()
-            if !embedded { store.refresh() }
+            store.loadLocalIfNeeded()
+            if !embedded { store.refreshIfNeeded() }
             revealSelection()
         }
         .onChange(of: vm.selectedID) { _, _ in revealSelection() }
@@ -166,12 +167,13 @@ struct DemandArchiveSection: View {
         let controlID = record.map { snapshot in
             store.records.first(where: { $0.item.id == item.id })?.id == snapshot.id ? item.id : snapshot.id
         } ?? item.id
+        let toggle: () -> Void = {
+            if record == nil { vm.toggleExpanded(item.id) }
+            else if isExpanded { expanded.remove(entry.selectionID) }
+            else { expanded.insert(entry.selectionID) }
+        }
         return VStack(alignment: .leading, spacing: 10) {
-            Button {
-                if record == nil { vm.toggleExpanded(item.id) }
-                else if isExpanded { expanded.remove(entry.selectionID) }
-                else { expanded.insert(entry.selectionID) }
-            } label: {
+            Button(action: toggle) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(item.id).font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary)
                     Text(item.displayTitle).dboardFont(size: 14, weight: .medium)
@@ -183,6 +185,11 @@ struct DemandArchiveSection: View {
             }.demandButtonStyle(.plain)
                 .accessibilityLabel("\(isExpanded ? "收起" : "展开") \(item.id) \(item.displayTitle)")
                 .accessibilityIdentifier("completed-toggle-" + controlID).demandKeyboardID("completed-toggle-" + controlID)
+                .overlay {
+                    if floatingCanvas {
+                        WorkspaceCardPointerArea(activate: toggle).accessibilityHidden(true)
+                    }
+                }
             HStack(spacing: 8) {
                 Text(item.kind.rawValue).dboardFont(size: 11)
                     .foregroundStyle(item.isIncident ? Color.orange : .secondary)
@@ -266,6 +273,7 @@ struct DemandArchiveSection: View {
                     DemandReleaseChecklistView(item: item, readOnly: true)
                 }
                 DemandWorktreesSection(item: item, cacheURL: cacheURL ?? URL(fileURLWithPath: CacheFile.path))
+                DemandArtifactsButton(item: item, cacheURL: cacheURL ?? URL(fileURLWithPath: CacheFile.path), archiveRevision: record?.id)
                 DemandProgressHistoryView(milestones: item.milestones, expanded: Binding(
                     get: { historyExpanded.contains(entry.selectionID) },
                     set: { if $0 { historyExpanded.insert(entry.selectionID) } else { historyExpanded.remove(entry.selectionID) } }))
@@ -359,5 +367,23 @@ struct NewDemandVersionForm: View {
 
     private func requestClose() {
         if changed { confirmingDiscard = true } else { cancel() }
+    }
+}
+
+private struct DemandArchiveStack<Content: View>: View {
+    let lazy: Bool
+    let content: Content
+
+    init(lazy: Bool, @ViewBuilder content: () -> Content) {
+        self.lazy = lazy
+        self.content = content()
+    }
+
+    @ViewBuilder var body: some View {
+        if lazy {
+            LazyVStack(alignment: .leading, spacing: 12) { content }
+        } else {
+            VStack(alignment: .leading, spacing: 12) { content }
+        }
     }
 }

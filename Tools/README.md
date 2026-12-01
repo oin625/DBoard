@@ -107,6 +107,12 @@ CLI 测试使用临时缓存和 Git 仓库，不修改用户的 D单或调用真
 
 需求概括可用 `report --overview '一两句话说明需求范围'` 更新（单行，最多120字），不追加额外进度。总览未变时自动同步返回 `sync.status: unchanged`，本地记录仍成功保存；`dboard-ai sync` 手动重新发布总览。完整上下文始终从 `context` 读取，不能用云端简版覆盖本机。
 
+## 需求过程文件
+
+`context` 和 `show` 为每张需求／排查单返回统一过程目录：默认 `~/.claude/dboard-artifacts/编号/`，自定义cache则位于cache旁。生成文件前用 `artifacts prepare D014` 创建 `tmp/`（一次性脚本／回写JSON）、`evidence/`（日志／查询结果／截图）、`docs/`（说明文档）；已有数据保留，不写进度或同步钉钉。换AI、追加变更、调试和CR沿用同一编号目录，新版本用新编号。实际代码及交付SQL／测试在所属仓库，构建输出仍由构建器管理。
+
+`artifacts list D014` 按需列文件，默认100项；分页用 `--limit 100 --offset <next_offset>`，不自动读取内容。context只返回路径和命令，不扫描或创建目录。已有旧资料和D板内部附件按原路径使用，不自动迁移；清理工作树不删除过程文件。首页和已完成详情可“打开过程文件”。详细规则：`guide --topic artifacts`。
+
 ## 工作树台账与完结清理
 
 每个任务独立保留所有工作树的路径、工程、分支、创建归属和清理状态。AI 新建统一用 `worktree create D019 --repo '/原仓库' --path '/新目录' --new-branch 'feature/xxx' --start 'origin/master'`，成功即已登记；恢复已清理目录用 `--branch '实际保留的本地分支'`，临时工作树用 `--detach --start '准确提交'`。其他工具已创建的目录立即 `register --created` 补齐，复用只用 `register` 登记使用。普通 `report --repo` 自动登记使用，保留每个工程最新开发目录，不覆盖台账。复制现状返回统计、创建／读取命令和新旧任务共用的规则。

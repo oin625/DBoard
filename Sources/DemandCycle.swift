@@ -20,7 +20,12 @@ enum DemandCycle {
     }
 
     static func reconcile(_ content: String, on now: Date = Date(), calendar: Calendar = .current) -> Update {
-        let ready = CacheParser.parse(content: content).items.filter {
+        reconcile(content, items: CacheParser.parse(content: content).items, on: now, calendar: calendar)
+    }
+
+    /// A workspace refresh has already parsed this exact content.
+    static func reconcile(_ content: String, items: [DItem], on now: Date = Date(), calendar: Calendar = .current) -> Update {
+        let ready = items.filter {
             $0.status == .pending && hasStarted(start: $0.startDate, deadline: $0.deadline, on: now, calendar: calendar)
         }
         var lines = content.components(separatedBy: "\n")

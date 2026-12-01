@@ -46,6 +46,7 @@ struct TryLearningStart: View {
         VStack(alignment: .leading, spacing: 22) {
             HStack {
                 Text("开始一轮学习").dboardFont(size: 24, weight: .semibold)
+                    .frame(maxWidth: .infinity, alignment: .leading).demandWindowDraggableHeader()
                 Spacer()
                 Button(action: close) { Image(systemName: "xmark") }.demandButtonStyle(TryControlStyle()).accessibilityLabel("关闭并保留草稿")
             }

@@ -160,6 +160,10 @@ final class DBoardViewModel: ObservableObject {
     private var syncQueued = false
     private let allowsRemoteOperations: Bool
     private var lastSelfWrite: Date = .distantPast
+    var workspaceReloadGeneration: UInt64 = 0
+    var workspaceAppliedContent: String?
+    var workspaceAppliedDay: String?
+    let workspaceReadQueue = DispatchQueue(label: "dboard.workspace.read", qos: .userInitiated)
     private var syncDebounce: DispatchWorkItem?
     private let syncDelay: TimeInterval = 30
     let reqFlow: BizMapViewModel
@@ -259,49 +263,10 @@ final class DBoardViewModel: ObservableObject {
     var totalCount: Int { todayTodos.count }
     var allDone: Bool { totalCount > 0 && doneCount == totalCount }
 
-    func reload() {
-        reqFlow.load()
-        // 读取、按周期改状态、写回在同一把锁内，避免覆盖同步脚本刚写入的内容
-        let outcome: (content: String, started: Bool, failed: Bool) = CacheFile.withLock { () -> (content: String, started: Bool, failed: Bool) in
-            let source = CacheFile.read() ?? ""
-            let update = DemandCycle.reconcile(source)
-            guard !update.startedIDs.isEmpty else { return (source, false, false) }
-            return CacheFile.write(update.content) ? (update.content, true, false) : (source, false, true)
-        } ?? (CacheFile.read() ?? "", false, false)
-        let content = outcome.content
-        if outcome.started { markSelfWrite(); scheduleSync() }
-        if outcome.failed { showFeedback("周期已开始，但自动更新状态失败，请检查本地数据文件", failed: true) }
-        let r = CacheParser.parse(content: content)
-        items = r.items
-        refreshCodeReviews()
-        syncTime = r.syncTime
-
-        // 把历史未完成项顺延显示在今日零碎顶部
-        var carriedOver: [TodoItem] = []
-        for sec in r.prevSecs {
-            for item in sec.items where !item.isCompleted {
-                var carried = item
-                guard sec.dateLabel < DemandDates.today() else { continue }
-                carried.isCarriedOver = true
-                carriedOver.append(carried)
-            }
-        }
-
-        if let today = r.todaySec {
-            let merged = carriedOver + today.items
-            todaySec = TodoSection(dateLabel: today.dateLabel, items: merged, isToday: true)
-        } else if !carriedOver.isEmpty {
-            let todayStr: String = {
-                let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; return f.string(from: Date())
-            }()
-            todaySec = TodoSection(dateLabel: todayStr, items: carriedOver, isToday: true)
-        } else {
-            todaySec = r.todaySec
-        }
-
-        // 保留所有历史块用于展示（不过滤）
-        prevSecs = r.prevSecs
-        updateSyncDisplay(content: content)
+    /// Explicit saves retain their immediate read-after-write behavior.
+    func reload(at url: URL? = nil) {
+        workspaceReloadGeneration &+= 1
+        applyWorkspaceSnapshot(Self.readWorkspaceSnapshot(at: url))
     }
 
     func updateSyncDisplay(content: String? = nil) {
@@ -329,7 +294,7 @@ final class DBoardViewModel: ObservableObject {
     }
     func expandAll() { expandedIDs = Set(items.map { $0.id }) }
     func collapseAll() { expandedIDs = [] }
-    func markSelfWrite() { lastSelfWrite = Date() }
+    func markSelfWrite() { lastSelfWrite = Date(); workspaceReloadGeneration &+= 1 }
 
     func toggleTodo(_ item: TodoItem) {
         afterWrite(TodoStore.change(item, .toggle).ok, fail: "事项已变化或存在重复，请刷新后核对原日期",
@@ -488,12 +453,12 @@ final class DBoardViewModel: ObservableObject {
         let active = NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.sessionDidBecomeActiveNotification)
         dayChanged.merge(with: timeZoneChanged, clockChanged, woke, active)
             .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.reload() }
+            .sink { [weak self] _ in self?.reloadInBackground() }
             .store(in: &calendarObservations)
     }
 
     private func startWatching() {
-        fileObserver = FileRefreshObserver(url: URL(fileURLWithPath: CacheFile.path)) { [weak self] in self?.reload() }
+        fileObserver = FileRefreshObserver(url: URL(fileURLWithPath: CacheFile.path)) { [weak self] in self?.reloadInBackground() }
     }
 
     func scheduleSync() {
@@ -1006,6 +971,11 @@ struct ItemCardView: View {
                     }
                         .demandButtonStyle(.plain).accessibilityLabel("\(expanded ? "收起" : "展开") \(item.id) \(item.displayTitle)")
                         .demandKeyboardID("demand-list-toggle-" + item.id)
+                        .overlay {
+                            if isolatedExpansion {
+                                WorkspaceCardPointerArea(activate: { detailExpanded.toggle() }).accessibilityHidden(true)
+                            }
+                        }
                     cardMeta
                     DemandReminderView(item: item)
                     if let version = item.version {
@@ -1030,6 +1000,7 @@ struct ItemCardView: View {
                     DemandHandoffView(item: item)
                     DemandReleaseChecklistView(item: item)
                     DemandWorktreesSection(item: item)
+                    DemandArtifactsButton(item: item)
                     if !item.isIncident || item.execution != nil { DemandDebuggingView(item: item) }
                     actionBar
                 }

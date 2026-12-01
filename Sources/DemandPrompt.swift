@@ -236,6 +236,7 @@ struct DemandPromptEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Label("咒言", systemImage: "wand.and.stars").dboardFont(size: 15, weight: .semibold)
+                .frame(maxWidth: .infinity, alignment: .leading).demandWindowDraggableHeader()
             Text("\(item.id) · \(item.displayTitle)")
                 .dboardFont(size: 13).foregroundStyle(.secondary).lineLimit(2)
             ScrollView {

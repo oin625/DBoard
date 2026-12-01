@@ -62,7 +62,7 @@ dboard-ai context D014 --full
 
 ## 原子回写
 
-把 JSON 写本机临时文件，通过 --handoff-file 提交。元数据由 CLI 管理，不手写隐藏行。示例仅展示结构，内容根据实际现状填写：
+先执行context返回的artifacts.commands.prepare，把 JSON 写到artifacts.directories.temporary，通过 --handoff-file 提交。元数据由 CLI 管理，不手写隐藏行。示例仅展示结构，内容根据实际现状填写：
 
 ```json
 {
@@ -91,7 +91,7 @@ dboard-ai report D014 \
   --expect-title '最新标题' --expect-revision '最新revision' \
   --summary '接口已实现，本地回归通过，待上游联调。' \
   --details '实际验证边界与后续处理；证据见已有文档。' \
-  --handoff-file '/tmp/D014-handoff.json' \
+  --handoff-file '/Users/zz/.claude/dboard-artifacts/D014/tmp/handoff.json' \
   --compression-decision skip --compression-reason '已更新本轮成果和待办，无过时结论或重复内容，当前状态足够接续。' \
   --event-id '本轮唯一编号'
 ```
