@@ -122,12 +122,15 @@ final class DemandDetailWindowController: NSObject, NSWindowDelegate {
         let opening = window == nil
         let preferredScreen = vm.demandWindowCenterRect
         vm.demandWindowCenterRect = nil
+        let pointerScreen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        let centerIn = preferredScreen ?? (opening && activates ? pointerScreen?.visibleFrame : nil)
         if window == nil {
             let host = NSHostingController(rootView: DemandDetailWindowRoot(close: { [weak self] in self?.close() })
                 .environmentObject(vm).environmentObject(theme).dboardFont(size: 13).environmentObject(FontManager.shared))
-            let value = DemandWorkspaceWindow(contentRect:
-                NSRect(x: activates ? 0 : -10000, y: 0, width: 640, height: 680))
-            value.isReleasedWhenClosed = false
+            let baseFrame = NSRect(x: activates ? 0 : -10000, y: 0, width: 640, height: 680)
+            let initialFrame = centerIn.map { DemandWindowPlacement.centeredFrame(baseFrame, in: $0) } ?? baseFrame
+            let value = DemandWorkspaceWindow(contentRect: initialFrame)
+            value.animationBehavior = .none
             value.setContent(host)
             value.minSize = NSSize(width: 540, height: 560)
             value.delegate = self
@@ -154,9 +157,17 @@ final class DemandDetailWindowController: NSObject, NSWindowDelegate {
         }
         if request.kind != .delivery { window?.minSize = NSSize(width: 540, height: 560) }
         window?.title = request.item.id + " · " + request.item.displayTitle
-        let pointerScreen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
-        let centerIn = preferredScreen ?? (opening && activates ? pointerScreen?.visibleFrame : nil)
         centering?.center(in: centerIn)
+        let minimumSize = DemandMatrixDetailSheet.minimumSize
+        if opening, request.kind == .inspect, let window,
+           window.frame.width < minimumSize.width || window.frame.height < minimumSize.height {
+            // The SwiftUI host can still report its empty placeholder while the inspection view mounts.
+            let frame = window.frame
+            let size = NSSize(width: max(frame.width, minimumSize.width), height: max(frame.height, minimumSize.height))
+            let fallback = NSRect(origin: frame.origin, size: size)
+            let inspectionFrame = centerIn.map { DemandWindowPlacement.centeredFrame(fallback, in: $0) } ?? fallback
+            window.setFrame(inspectionFrame, display: false, animate: false)
+        }
         if activates {
             window?.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)

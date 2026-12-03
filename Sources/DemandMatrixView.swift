@@ -245,6 +245,8 @@ struct DemandMatrixCard: View {
 }
 
 struct DemandMatrixDetailSheet: View {
+    static let minimumSize = CGSize(width: 520, height: 500)
+
     @EnvironmentObject var vm: DBoardViewModel
     let id: String
     let close: () -> Void
@@ -277,7 +279,8 @@ struct DemandMatrixDetailSheet: View {
                 }
             }
         }
-        .frame(minWidth: 520, idealWidth: 600, maxWidth: 800, minHeight: 500, idealHeight: 680)
+        .frame(minWidth: Self.minimumSize.width, idealWidth: 600, maxWidth: 800,
+               minHeight: Self.minimumSize.height, idealHeight: 680)
         .background { DemandCanvasBackground() }
         .onAppear { if !isolatedExpansion { vm.expandedIDs.insert(id) } }
     }
