@@ -1,0 +1,24 @@
+Sources/DemandDetailWindow.swift
+  h_6bb6240c74d11f 160
+Sources/DemandItemEditor.swift
+  h_6bb6240c74d11f 14-15,90-91
+Sources/DemandQuickOpen.swift
+  h_6bb6240c74d11f 499-500,503-504
+Sources/DemandWorkspaceWindow.swift
+  h_6bb6240c74d11f 78,80,82-90
+Sources/NewDemandWindow.swift
+  h_6bb6240c74d11f 52-53,58-61,71
+Tests/DemandQuickOpenTests.swift
+  h_6bb6240c74d11f 409-413,433-438
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "93e5b1765f7bc737ae4362b73198e8aada36d15c",
+  "prompts": {},
+  "humans": {
+    "h_6bb6240c74d11f": {
+      "author": "zhouzihan <zzh02513336@taobao.com>"
+    }
+  }
+}
