@@ -1,0 +1,38 @@
+Sources/DBoardApp.swift
+  h_6bb6240c74d11f 330-333
+Sources/DBoardView.swift
+  h_6bb6240c74d11f 99-101,103,105-112,134-143,216-219,225,230-231,234,236,243,247-258,260-306,311-322,324-325,327,345,521,524-534,622-627,638,650,695,751,769-770,772,780-787,791-801,803-814,817,820-821,846,850,853,865-869,881-916,947,1114-1115,1137-1139,1159-1162,1192,1209-1217
+Sources/DemandArchiveView.swift
+  h_6bb6240c74d11f 12,155
+Sources/DemandDetailWindow.swift
+  h_6bb6240c74d11f 15-16,57,111,125-126,187-189,199-201
+Sources/DemandFilters.swift
+  h_6bb6240c74d11f 49-51
+Sources/DemandItemEditor.swift
+  h_6bb6240c74d11f 9
+Sources/DemandListView.swift
+  h_6bb6240c74d11f 63,73,93,107,111
+Sources/DemandMatrixView.swift
+  h_6bb6240c74d11f 254,266-280
+Sources/DemandQuickOpen.swift
+  h_6bb6240c74d11f 21,24-30,32,34-38,422-423,455-458,547-550,578-579
+Sources/WindowInteraction.swift
+  h_6bb6240c74d11f 56-100
+Sources/WorkspaceOverview.swift
+  h_6bb6240c74d11f 4-12,15-21,25,27,29,43,64,66,82-87,102-107,116-118,141,151,154-156,166,180-184,189-192,210-236
+Tests/DemandQuickOpenTests.swift
+  h_6bb6240c74d11f 483,489-513
+Tests/DesktopWorkspaceTests.swift
+  h_6bb6240c74d11f 20-21,31,36-39,67-82,89-111,114-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b12ce37bd67fd0b54c3eb799cfb286db91f310bb",
+  "prompts": {},
+  "humans": {
+    "h_6bb6240c74d11f": {
+      "author": "zhouzihan <zzh02513336@taobao.com>"
+    }
+  }
+}
