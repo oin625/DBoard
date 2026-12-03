@@ -1,0 +1,18 @@
+Sources/DBoardView.swift
+  h_6bb6240c74d11f 195-196,202-203,213,219
+Sources/DemandQuickOpen.swift
+  h_6bb6240c74d11f 443,511,527-531,544-549
+Tests/DemandQuickOpenTests.swift
+  h_6bb6240c74d11f 131-135,222
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d17e79ac5225ce21668a706ef751c93d720cb151",
+  "prompts": {},
+  "humans": {
+    "h_6bb6240c74d11f": {
+      "author": "zhouzihan <zzh02513336@taobao.com>"
+    }
+  }
+}
