@@ -1,0 +1,22 @@
+Sources/DemandDelivery.swift
+  h_6bb6240c74d11f 208-220,269-270,286-287,289-291,334-336,338-342,347,384-385,394-397,404,432-482
+Sources/DemandDeliveryCommand.swift
+  h_6bb6240c74d11f 8-9,23,26-30
+Sources/DemandDeliveryDocumentVerification.swift
+  h_6bb6240c74d11f 7-8,11-45,70-76,97-104
+Sources/DemandDeliveryServices.swift
+  h_6bb6240c74d11f 86-118,187-194
+Tests/DemandDeliveryDocumentVerificationTests.swift
+  h_6bb6240c74d11f 37-59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d3ce11018f365683e64df7cc74bbab157655b226",
+  "prompts": {},
+  "humans": {
+    "h_6bb6240c74d11f": {
+      "author": "zhouzihan <zzh02513336@taobao.com>"
+    }
+  }
+}
