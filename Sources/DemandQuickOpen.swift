@@ -443,6 +443,7 @@ final class DemandQuickOpenWindowController: NSObject, NSWindowDelegate {
         let panel = DemandQuickOpenPanel(contentRect: NSRect(x: activates ? 0 : -10000, y: 0, width: 452, height: 370),
                                          styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
+        panel.animationBehavior = .none
         panel.title = "D板 · 快速打开"
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -510,7 +511,7 @@ final class DemandQuickOpenWindowController: NSObject, NSWindowDelegate {
         case 125: model.move(1); return nil
         case 126: model.move(-1); return nil
         case 36, 76:
-            if let entry = model.selected { open(entry) }
+            if !event.isARepeat, let entry = model.selected { open(entry) }
             return nil
         case 53: close(); return nil
         default: return event
@@ -526,9 +527,11 @@ final class DemandQuickOpenWindowController: NSObject, NSWindowDelegate {
             model.update(items: vm.items, archives: vm.demandArchives.records)
             return
         }
-        let centerIn = window?.screen?.visibleFrame
-        close(restoreFocus: false)
-        vm.openDemandEditor(.inspect, item: current, centerIn: centerIn)
+        guard let source = window else { return }
+        vm.openDemandEditor(.inspect, item: current, centerIn: source.screen?.visibleFrame) { [weak self, weak source] in
+            guard let self, let source, self.window === source else { return }
+            self.close(restoreFocus: false)
+        }
     }
 
     func close(restoreFocus: Bool = true) {
@@ -541,9 +544,12 @@ final class DemandQuickOpenWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowDidResignKey(_ notification: Notification) {
-        guard let source = notification.object as? NSWindow,
-              source === window, !source.isKeyWindow else { return }
-        close(restoreFocus: false)
+        guard let source = notification.object as? NSWindow, source === window else { return }
+        // AppKit can resign the panel during makeKeyAndOrderFront, before the new window has been ordered.
+        DispatchQueue.main.async { [weak self, weak source] in
+            guard let self, let source, source === self.window, !source.isKeyWindow else { return }
+            self.close(restoreFocus: false)
+        }
     }
 
     func windowWillClose(_ notification: Notification) {

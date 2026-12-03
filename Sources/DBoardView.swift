@@ -192,13 +192,15 @@ final class DBoardViewModel: ObservableObject {
         if loadCache { reload(); startWatching(); observeCalendarChanges() }
     }
 
-    func openDemandEditor(_ kind: DemandCardEditor.Kind, item: DItem, deliveryPlan: DemandDeliveryPlan? = nil, centerIn: NSRect? = nil) {
+    func openDemandEditor(_ kind: DemandCardEditor.Kind, item: DItem, deliveryPlan: DemandDeliveryPlan? = nil,
+                          centerIn: NSRect? = nil, onPresented: (() -> Void)? = nil) {
         guard kind != .chats || DemandChatPrivacy.isEnabled else { return }
         if demandEditorInWindow, let dismissal = demandEditorDismissal,
            demandEditor?.id != item.id + ":" + kind.rawValue {
             dismissal { [weak self] in
                 self?.demandEditorDismissal = nil
-                self?.openDemandEditor(kind, item: item, deliveryPlan: deliveryPlan, centerIn: centerIn)
+                self?.openDemandEditor(kind, item: item, deliveryPlan: deliveryPlan, centerIn: centerIn,
+                                       onPresented: onPresented)
             }
             return
         }
@@ -208,11 +210,13 @@ final class DBoardViewModel: ObservableObject {
             demandEditorInWindow = true
             demandEditor = DemandCardEditor(kind: kind, item: item, deliveryPlan: deliveryPlan)
             presenter(self)
+            onPresented?()
             return
         }
         demandEditorInWindow = false
         NotificationCenter.default.post(name: .init("DBoardEditorWillOpen"), object: nil)
         demandEditor = DemandCardEditor(kind: kind, item: item, deliveryPlan: deliveryPlan)
+        onPresented?()
     }
 
     func selectWorkspaceDemand(_ id: String) {
