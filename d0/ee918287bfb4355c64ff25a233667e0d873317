@@ -1,0 +1,26 @@
+Sources/DBoardApp.swift
+  h_6bb6240c74d11f 146
+Sources/DBoardView.swift
+  h_6bb6240c74d11f 218-223,231,609,633,656-672,678,680,695-698,765-766,776-777,779,786-792,957,1028,1038,1044-1049
+Sources/DemandListView.swift
+  h_6bb6240c74d11f 57,107-120
+Sources/DemandMatrixView.swift
+  h_6bb6240c74d11f 28,31,34,92,124,150,181,224,242-243
+Sources/DemandQuickOpen.swift
+  h_6bb6240c74d11f 17,24-27
+Sources/WorkspaceOverview.swift
+  h_6bb6240c74d11f 4-25,28-30,34,51,53,58-100,105-107,109-111,117-181,184,193,199
+Tests/DesktopWorkspaceTests.swift
+  h_6bb6240c74d11f 1-87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d0ee918287bfb4355c64ff25a233667e0d873317",
+  "prompts": {},
+  "humans": {
+    "h_6bb6240c74d11f": {
+      "author": "zhouzihan <zzh02513336@taobao.com>"
+    }
+  }
+}
