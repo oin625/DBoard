@@ -157,17 +157,7 @@ final class DemandDetailWindowController: NSObject, NSWindowDelegate {
         }
         if request.kind != .delivery { window?.minSize = NSSize(width: 540, height: 560) }
         window?.title = request.item.id + " · " + request.item.displayTitle
-        centering?.center(in: centerIn)
-        let minimumSize = DemandMatrixDetailSheet.minimumSize
-        if opening, request.kind == .inspect, let window,
-           window.frame.width < minimumSize.width || window.frame.height < minimumSize.height {
-            // The SwiftUI host can still report its empty placeholder while the inspection view mounts.
-            let frame = window.frame
-            let size = NSSize(width: max(frame.width, minimumSize.width), height: max(frame.height, minimumSize.height))
-            let fallback = NSRect(origin: frame.origin, size: size)
-            let inspectionFrame = centerIn.map { DemandWindowPlacement.centeredFrame(fallback, in: $0) } ?? fallback
-            window.setFrame(inspectionFrame, display: false, animate: false)
-        }
+        centering?.center(in: centerIn, minimumSize: opening && request.kind == .inspect ? DemandMatrixDetailSheet.minimumSize : nil)
         if activates {
             window?.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)

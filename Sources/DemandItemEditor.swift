@@ -11,6 +11,8 @@ struct DemandCardEditor: Identifiable {
 
 /// A stable sheet keeps the underlying demand card and scroll position intact.
 struct DemandItemEditor: View {
+    static let minimumSize = CGSize(width: 540, height: 560)
+
     @EnvironmentObject private var vm: DBoardViewModel
     let original: DItem?
     let close: () -> Void
@@ -85,7 +87,8 @@ struct DemandItemEditor: View {
             .padding(.horizontal, 24).padding(.vertical, 16).background(.ultraThinMaterial)
             .overlay(alignment: .top) { Divider() }
         }
-        .frame(minWidth: 540, idealWidth: 660, maxWidth: 900, minHeight: 560, idealHeight: 740)
+        .frame(minWidth: Self.minimumSize.width, idealWidth: 660, maxWidth: 900,
+               minHeight: Self.minimumSize.height, idealHeight: 740)
         .background { DemandCanvasBackground() }
         .alert("放弃未保存的修改？", isPresented: $confirmingDiscard) {
             Button("继续编辑", role: .cancel) { pendingDismissal = nil }

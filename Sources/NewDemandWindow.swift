@@ -49,13 +49,16 @@ final class NewDemandWindowController: NSObject, NSWindowDelegate {
         let opening = window == nil
         let preferredScreen = vm.newDemandWindowCenterRect
         vm.newDemandWindowCenterRect = nil
+        let pointerScreen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        let centerIn = preferredScreen ?? (opening && activates ? pointerScreen?.visibleFrame : nil)
         if window == nil {
             let host = NSHostingController(rootView: NewDemandWindowRoot(close: { [weak self] in self?.close() },
                 createItem: createItem, copyCurrentState: copyCurrentState)
                 .environmentObject(vm).environmentObject(theme).dboardFont(size: 13).environmentObject(FontManager.shared))
-            let value = DemandWorkspaceWindow(contentRect:
-                NSRect(x: activates ? 0 : -10000, y: 0, width: 660, height: 740))
-            value.isReleasedWhenClosed = false
+            let baseFrame = NSRect(x: activates ? 0 : -10000, y: 0, width: 660, height: 740)
+            let initialFrame = centerIn.map { DemandWindowPlacement.centeredFrame(baseFrame, in: $0) } ?? baseFrame
+            let value = DemandWorkspaceWindow(contentRect: initialFrame)
+            value.animationBehavior = .none
             value.setContent(host)
             value.minSize = NSSize(width: 560, height: 600)
             value.title = "新增需求 / 线上排查"
@@ -65,8 +68,7 @@ final class NewDemandWindowController: NSObject, NSWindowDelegate {
             centering = DemandWindowCentering(window: value)
             keyboardNavigation = DemandWindowKeyboardNavigation(window: value, allowsKindSwitching: true, onEscape: { [weak self] in self?.close() })
         }
-        let pointerScreen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
-        centering?.center(in: preferredScreen ?? (opening && activates ? pointerScreen?.visibleFrame : nil))
+        centering?.center(in: centerIn, minimumSize: opening ? DemandItemEditor.minimumSize : nil)
         if activates {
             window?.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)

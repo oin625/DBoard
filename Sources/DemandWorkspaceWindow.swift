@@ -75,12 +75,19 @@ final class DemandWindowCentering {
         }
     }
 
-    func center(in visibleFrame: NSRect?) {
+    func center(in visibleFrame: NSRect?, minimumSize: NSSize? = nil) {
         anchor = visibleFrame
-        guard let visibleFrame, let window else { return }
+        guard let window, visibleFrame != nil || minimumSize != nil else { return }
         window.contentView?.layoutSubtreeIfNeeded()
-        DemandWindowPlacement.center(window, in: visibleFrame)
-        DispatchQueue.main.async { [weak self] in self?.adjust() }
+        var frame = window.frame
+        if let minimumSize {
+            // The hosting controller can still report its empty placeholder before the first SwiftUI update.
+            frame.size.width = max(frame.width, minimumSize.width)
+            frame.size.height = max(frame.height, minimumSize.height)
+        }
+        if let visibleFrame { frame = DemandWindowPlacement.centeredFrame(frame, in: visibleFrame) }
+        window.setFrame(frame, display: window.isVisible, animate: false)
+        if visibleFrame != nil { DispatchQueue.main.async { [weak self] in self?.adjust() } }
     }
 
     private func adjust() {

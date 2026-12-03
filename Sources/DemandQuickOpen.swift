@@ -496,12 +496,12 @@ final class DemandQuickOpenWindowController: NSObject, NSWindowDelegate {
             return nil
         }
         if event.characters == "+", event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
-           let vm = viewModel {
-            let centerIn = window?.screen?.visibleFrame
+           let vm = viewModel, let source = window {
+            guard !event.isARepeat else { return nil }
             let kind: DemandKind? = model.scope == .incident ? .incident :
                 model.scope == .development ? .development : nil
-            close(restoreFocus: false)
-            vm.beginNewItemDraft(kind: kind, centerIn: centerIn)
+            vm.beginNewItemDraft(kind: kind, centerIn: source.screen?.visibleFrame)
+            if window === source { close(restoreFocus: false) }
             return nil
         }
         guard event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty else { return event }
