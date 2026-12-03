@@ -9,6 +9,7 @@ struct DemandArchiveSection: View {
     var currentItems: [DItem] = []
     var embedded = false
     var collapsible = false
+    var initialExpandedID: String? = nil
     @State private var sectionExpanded = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.demandFloatingCanvas) private var floatingCanvas
@@ -151,7 +152,7 @@ struct DemandArchiveSection: View {
     }
 
     private func revealSelection() {
-        guard let id = vm.selectedID, let entry = completedEntries.first(where: { $0.selectionID == id }) else { return }
+        guard let id = initialExpandedID ?? vm.selectedID, let entry = completedEntries.first(where: { $0.selectionID == id }) else { return }
         sectionExpanded = true
         if entry.archive != nil { expanded.insert(id) }
         else { vm.expandedIDs.insert(entry.item.id) }

@@ -6,6 +6,7 @@ struct DemandCardEditor: Identifiable {
     let kind: Kind
     let item: DItem
     var deliveryPlan: DemandDeliveryPlan? = nil
+    var section: WorkspaceDemandSection = .overview
     var id: String { item.id + ":" + kind.rawValue }
 }
 

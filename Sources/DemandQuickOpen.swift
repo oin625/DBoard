@@ -18,13 +18,24 @@ final class DemandQuickOpenRecents: ObservableObject {
     static let shared = DemandQuickOpenRecents()
     private let defaults: UserDefaults
     private let key = "dboard.quickopen.recentIDs"
+    private let sectionKey = "dboard.quickopen.recentSections"
     var ids: [String] { defaults.stringArray(forKey: key) ?? [] }
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
-    func record(_ id: String) {
+
+    func section(for id: String) -> WorkspaceDemandSection {
+        (defaults.dictionary(forKey: sectionKey)?[id] as? String)
+            .flatMap(WorkspaceDemandSection.init(rawValue:)) ?? .overview
+    }
+
+    func record(_ id: String, section: WorkspaceDemandSection = .overview) {
         let recent = ids
-        guard recent.first != id else { return }
+        guard recent.first != id || self.section(for: id) != section else { return }
         objectWillChange.send()
-        defaults.set(Array(([id] + recent.filter { $0 != id }).prefix(64)), forKey: key)
+        let updated = Array(([id] + recent.filter { $0 != id }).prefix(64))
+        var sections = defaults.dictionary(forKey: sectionKey) ?? [:]
+        sections[id] = section.rawValue
+        defaults.set(sections.filter { updated.contains($0.key) }, forKey: sectionKey)
+        defaults.set(updated, forKey: key)
     }
 }
 
@@ -408,6 +419,8 @@ final class DemandQuickOpenWindowController: NSObject, NSWindowDelegate {
     private var keyMonitor: Any?
     private var subscriptions = Set<AnyCancellable>()
     private let focusReturn = PanelFocusReturn()
+    private var detailReturn: WorkspaceResponderReturn?
+    private var pendingOpen: UUID?
     private let activates: Bool
     private let recents: DemandQuickOpenRecents
     private let theme: ThemeManager
@@ -439,7 +452,10 @@ final class DemandQuickOpenWindowController: NSObject, NSWindowDelegate {
         vm.demandArchives.reloadLocal()
         model = DemandQuickOpenModel()
         model.begin(items: vm.items, archives: vm.demandArchives.records, recentIDs: recents.ids)
-        if activates { focusReturn.capture() }
+        if activates {
+            focusReturn.capture()
+            detailReturn = NSApp.isActive ? WorkspaceResponderReturn(window: NSApp.keyWindow) : nil
+        }
         let panel = DemandQuickOpenPanel(contentRect: NSRect(x: activates ? 0 : -10000, y: 0, width: 452, height: 370),
                                          styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
@@ -528,7 +544,10 @@ final class DemandQuickOpenWindowController: NSObject, NSWindowDelegate {
             return
         }
         guard let source = window else { return }
-        vm.openDemandEditor(.inspect, item: current, centerIn: source.screen?.visibleFrame) { [weak self, weak source] in
+        let request = UUID()
+        pendingOpen = request
+        vm.openDemandEditor(.inspect, item: current, centerIn: source.screen?.visibleFrame,
+                            returningTo: detailReturn, shouldPresent: { [weak self] in self?.pendingOpen == request }) { [weak self, weak source] in
             guard let self, let source, self.window === source else { return }
             self.close(restoreFocus: false)
         }
@@ -556,6 +575,8 @@ final class DemandQuickOpenWindowController: NSObject, NSWindowDelegate {
         guard let source = notification.object as? NSWindow, source === window else { return }
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor); self.keyMonitor = nil }
         subscriptions.removeAll()
+        pendingOpen = nil
+        detailReturn = nil
         window = nil
     }
 }

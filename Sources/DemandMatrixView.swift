@@ -251,6 +251,7 @@ struct DemandMatrixDetailSheet: View {
     let id: String
     let close: () -> Void
     var isolatedExpansion = false
+    var section: WorkspaceDemandSection = .overview
 
     var body: some View {
         VStack(spacing: 0) {
@@ -262,20 +263,21 @@ struct DemandMatrixDetailSheet: View {
                 }.padding(16)
                 Divider()
             }
-            ScrollView {
-                if let item = vm.items.first(where: { $0.id == id }) {
-                    ItemCardView(item: item, isolatedExpansion: isolatedExpansion)
-                        .padding(.vertical, isolatedExpansion ? 0 : 12)
-                } else if let record = vm.demandArchives.records.first(where: { $0.item.id == id }) {
-                    DemandArchiveSection(store: vm.demandArchives, filteredRecords: [record], embedded: true)
-                        .onAppear { vm.selectedID = record.id }
-                } else {
-                    EmptyWorkspaceState(icon: "checkmark.circle", title: "这条需求已完成或移除",
-                        detail: "完整记录可在「已完成」中查看。", actionTitle: "查看已完成") {
-                            close()
-                            vm.showDemands(.completed)
-                            if isolatedExpansion { vm.demandWorkspacePresenter?() }
-                        }
+            if let item = vm.items.first(where: { $0.id == id }) {
+                WorkspaceDemandScroll(item: item, section: section, isolatedExpansion: isolatedExpansion)
+            } else {
+                ScrollView {
+                    if let record = vm.demandArchives.records.first(where: { $0.item.id == id }) {
+                        DemandArchiveSection(store: vm.demandArchives, filteredRecords: [record], embedded: true,
+                                             initialExpandedID: record.id)
+                    } else {
+                        EmptyWorkspaceState(icon: "checkmark.circle", title: "这条需求已完成或移除",
+                            detail: "完整记录可在「已完成」中查看。", actionTitle: "查看已完成") {
+                                close()
+                                vm.showDemands(.completed)
+                                if isolatedExpansion { vm.demandWorkspacePresenter?() }
+                            }
+                    }
                 }
             }
         }

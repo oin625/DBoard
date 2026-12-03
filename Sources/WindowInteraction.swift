@@ -53,6 +53,51 @@ final class WorkspaceWindowInteraction {
     }
 }
 
+final class WorkspaceResponderReturn {
+    private(set) weak var window: NSWindow?
+    private weak var responder: NSResponder?
+    private var selection: NSRange?
+    private let reopen: (() -> Void)?
+    private let canRestore: (() -> Bool)?
+
+    init(window: NSWindow? = nil, reopen: (() -> Void)? = nil, canRestore: (() -> Bool)? = nil) {
+        self.reopen = reopen
+        self.canRestore = canRestore
+        capture(window)
+    }
+
+    func capture(_ window: NSWindow?) {
+        self.window = window
+        selection = nil
+        if let editor = window?.firstResponder as? NSTextView, editor.isFieldEditor,
+           let field = editor.delegate as? NSTextField {
+            responder = field
+            selection = editor.selectedRange()
+        } else {
+            responder = window?.firstResponder
+        }
+    }
+
+    func restoreWindow() {
+        guard let window, window.isVisible else { reopen?(); return }
+        window.makeKeyAndOrderFront(nil)
+        restoreResponder()
+    }
+
+    func restoreResponder() {
+        guard let window else { return }
+        if canRestore?() != false, let responder,
+           (responder as? NSView).map({ $0.window === window && !$0.isHiddenOrHasHiddenAncestor }) != false,
+           window.makeFirstResponder(responder) {
+            if let selection, let editor = (responder as? NSTextField)?.currentEditor() {
+                editor.selectedRange = NSIntersectionRange(selection, NSRange(location: 0, length: editor.string.utf16.count))
+            }
+            return
+        }
+        window.makeFirstResponder(nil)
+    }
+}
+
 /// 浮层收起时只恢复焦点，不把窗口切换造成的外部点击吞掉。
 final class PanelFocusReturn {
     private var previous: NSRunningApplication?

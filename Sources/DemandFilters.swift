@@ -46,7 +46,9 @@ extension DBoardViewModel {
 
     func showDemands(_ filter: DemandFilter = .all) {
         if [.all, .completed, .incidents].contains(filter) { demandArchives.loadLocalIfNeeded() }
-        demandFilter = filter; demandQuery = ""; selectedID = nil; workspacePage = .demands
+        workspacePage = .demands
+        demandFilter = filter; demandQuery = ""; selectedID = nil
+        workspaceOffsets[.demands] = nil
     }
 }
 

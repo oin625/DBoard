@@ -17,8 +17,8 @@ final class DesktopWorkspaceTests: XCTestCase {
         let items = [integrating, changed, developing, completed]
 
         XCTAssertEqual(WorkspaceDemandQueue.waiting(in: items).map(\.id), ["D102", "D101"])
-        XCTAssertEqual(WorkspaceDemandQueue.action(for: integrating), "继续联调")
-        XCTAssertEqual(WorkspaceDemandQueue.action(for: changed), "核对追加变更")
+        XCTAssertEqual(WorkspaceDemandAction.current(for: integrating)?.title, "继续联调")
+        XCTAssertEqual(WorkspaceDemandAction.current(for: changed)?.title, "核对追加变更")
         XCTAssertEqual(WorkspaceDemandQueue.recent(in: items, ids: ["D999", "D104", "D103", "D101"]).map(\.id),
                        ["D103", "D101"])
     }
@@ -28,14 +28,15 @@ final class DesktopWorkspaceTests: XCTestCase {
         UserDefaults.standard.register(defaults: ["reply.enabled": false])
         _ = NSApplication.shared
         let vm = DBoardViewModel(loadCache: false)
-        vm.items = [item("D101"), item("D102")]
+        vm.items = [item("D101"), item("D102")] + (103...140).map { item("D\($0)") }
         vm.workspacePage = .demands
         let window = NSWindow(contentRect: NSRect(x: -10000, y: 0, width: 1280, height: 740),
                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        let view = NSHostingView(rootView: DBoardRootView().environmentObject(vm)
-            .environmentObject(ThemeManager.shared).environmentObject(FontManager.shared)
-            .environment(\.demandFloatingCanvas, true))
+        let view = NSHostingView(rootView: DBoardRootView()
+            .environment(\.demandFloatingCanvas, true)
+            .buttonStyle(DemandKeyboardPrimitiveButtonStyle(base: DefaultButtonStyle()))
+            .environmentObject(vm).environmentObject(ThemeManager.shared).environmentObject(FontManager.shared))
         window.contentView = view
         window.orderBack(nil)
         defer { window.close() }
@@ -63,21 +64,57 @@ final class DesktopWorkspaceTests: XCTestCase {
         XCTAssertNil(control("demand-list-toggle-D101"))
         XCTAssertNotNil(control("demand-list-toggle-D102"))
 
+        vm.items[0].workflow = DemandWorkflow(scopeHash: String(repeating: "0", count: 64))
+        vm.items[1].workflow = DemandWorkflow(scopeHash: vm.items[1].executionScope,
+                                              manualIntegrationScope: vm.items[1].executionScope)
+        vm.workspacePage = .overview
+        settle()
+        try XCTUnwrap(control("workspace-waiting-D101")).activate()
+        settle()
+        XCTAssertEqual(vm.selectedID, "D101")
+        XCTAssertEqual(vm.workspaceDemandSection, .workflow)
+        XCTAssertNotNil(control("integration-confirm-started-D101"))
+        try XCTUnwrap(control("workspace-waiting-D102")).activate()
+        settle()
+        XCTAssertEqual(vm.selectedID, "D102")
+        XCTAssertNotNil(control("integration-pass-D102"))
+        XCTAssertNil(control("integration-confirm-started-D101"))
+
         if let output = ProcessInfo.processInfo.environment["DBOARD_DESKTOP_SNAPSHOT"] {
-            vm.items[0].workflow = DemandWorkflow(scopeHash: String(repeating: "0", count: 64))
-            vm.workspacePage = .overview
-            settle()
             let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
             view.cacheDisplay(in: view.bounds, to: bitmap)
             try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: output))
-            vm.workspacePage = .demands
         }
+
+        vm.workspacePage = .todos
+        vm.paletteQuery = "D139"
+        vm.paletteRun()
+        settle()
+        XCTAssertEqual(vm.selectedID, "D139")
+        XCTAssertNotNil(control("demand-list-toggle-D139"))
+        let offset = try XCTUnwrap(vm.workspaceOffsets[.demands])
+        XCTAssertGreaterThan(offset, 500)
+
+        vm.demandQuery = "D13"
+        settle()
+        vm.focusItem("D139")
+        settle()
+        let filteredOffset = try XCTUnwrap(vm.workspaceOffsets[.demands])
+        vm.workspacePage = .overview
+        vm.selectWorkspaceDemand("D101")
+        settle()
+        vm.workspacePage = .demands
+        settle()
+        XCTAssertEqual(vm.demandQuery, "D13")
+        XCTAssertEqual(vm.selectedID, "D139")
+        XCTAssertEqual(vm.workspaceOffsets[.demands] ?? -1, filteredOffset, accuracy: 2)
 
         window.setContentSize(NSSize(width: 900, height: 740))
         settle()
-        XCTAssertNil(control("workspace-demand-open-D102"))
-        try XCTUnwrap(control("demand-list-toggle-D102")).activate()
-        XCTAssertEqual(vm.expandedIDs, ["D102"])
+        XCTAssertNil(control("workspace-demand-open-D139"))
+        XCTAssertTrue(vm.expandedIDs.contains("D139"))
+        try XCTUnwrap(control("demand-list-toggle-D139")).activate()
+        XCTAssertFalse(vm.expandedIDs.contains("D139"))
     }
 
     private func item(_ id: String, priority: ItemPriority = .p1) -> DItem {

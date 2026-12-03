@@ -12,7 +12,8 @@ struct DemandEditorContent: View {
     var body: some View {
         switch request.kind {
         case .inspect:
-            DemandMatrixDetailSheet(id: request.item.id, close: close, isolatedExpansion: vm.demandEditorInWindow)
+            DemandMatrixDetailSheet(id: request.item.id, close: close, isolatedExpansion: vm.demandEditorInWindow,
+                                    section: request.section)
         case .prompt:
             DemandPromptEditor(item: request.item, draftStore: vm.promptDraftStore, cancel: close)
         case .changes:
@@ -53,7 +54,7 @@ private struct DemandDetailWindowRoot: View {
                     if request.kind == .inspect { close() }
                     else {
                         let current = vm.items.first { $0.id == request.item.id } ?? request.item
-                        vm.openDemandEditor(.inspect, item: current)
+                        vm.openDemandEditor(.inspect, item: current, section: vm.recentDemandSection(for: current))
                     }
                 })
                 .id(request.id)
@@ -107,6 +108,7 @@ final class DemandDetailWindowController: NSObject, NSWindowDelegate {
     private weak var viewModel: DBoardViewModel?
     private var interaction: WorkspaceWindowInteraction?
     private var centering: DemandWindowCentering?
+    private var returnFocus: WorkspaceResponderReturn?
     private(set) var keyboardNavigation: DemandWindowKeyboardNavigation?
     private let activates: Bool
     private let theme: ThemeManager
@@ -120,6 +122,8 @@ final class DemandDetailWindowController: NSObject, NSWindowDelegate {
         guard let request = vm.demandEditor, vm.demandEditorInWindow else { return }
         viewModel = vm
         let opening = window == nil
+        if let origin = vm.demandWindowReturn, opening || origin.window !== window { returnFocus = origin }
+        vm.demandWindowReturn = nil
         let preferredScreen = vm.demandWindowCenterRect
         vm.demandWindowCenterRect = nil
         let pointerScreen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
@@ -180,6 +184,9 @@ final class DemandDetailWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        let origin = returnFocus
+        let wasKey = window?.isKeyWindow == true
+        returnFocus = nil
         if viewModel?.demandEditorInWindow == true {
             viewModel?.demandEditor = nil
             viewModel?.demandEditorInWindow = false
@@ -189,5 +196,8 @@ final class DemandDetailWindowController: NSObject, NSWindowDelegate {
         centering = nil
         interaction = nil
         window = nil
+        if activates && wasKey {
+            DispatchQueue.main.async { if NSApp.isActive { origin?.restoreWindow() } }
+        }
     }
 }

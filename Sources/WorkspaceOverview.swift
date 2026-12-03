@@ -1,19 +1,32 @@
 import SwiftUI
 import AppKit
 
-enum WorkspaceDemandQueue {
-    static func action(for item: DItem) -> String? {
+enum WorkspaceDemandSection: String {
+    case overview, workflow
+}
+
+struct WorkspaceDemandAction {
+    let title: String
+    let reason: String
+
+    static func current(for item: DItem) -> Self? {
         guard item.status == .inProgress else { return nil }
         switch item.demandPhase {
-        case .waitingAcceptance: return "确认验收"
-        case .changeReview: return "核对追加变更"
-        case .integrating: return "继续联调"
+        case .waitingAcceptance:
+            return Self(title: "确认验收", reason: "联调已通过，可以核对交付并确认验收")
+        case .changeReview:
+            return Self(title: "核对追加变更", reason: "追加变更使旧核验结论需要复查")
+        case .integrating:
+            return Self(title: "继续联调", reason: item.workflow?.manualAcceptanceCode != nil
+                        ? "代码待复核，请复测后确认通过" : "联调待确认，可记录问题或确认通过")
         default: return nil
         }
     }
+}
 
+enum WorkspaceDemandQueue {
     static func waiting(in items: [DItem]) -> [DItem] {
-        items.filter { action(for: $0) != nil }.sorted { $0.priority < $1.priority }
+        items.filter { WorkspaceDemandAction.current(for: $0) != nil }.sorted { $0.priority < $1.priority }
     }
 
     static func recent(in items: [DItem], ids: [String]) -> [DItem] {
@@ -27,7 +40,7 @@ struct WorkspaceOverview: View {
     @EnvironmentObject var vm: DBoardViewModel
     @ObservedObject private var recents = DemandQuickOpenRecents.shared
     @State private var showingAllWaiting = false
-    var openDemand: ((DItem) -> Void)? = nil
+    var openDemand: ((DItem, WorkspaceDemandSection) -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 18) {
@@ -48,18 +61,16 @@ struct WorkspaceOverview: View {
             .padding(.vertical, 6)
             .workspaceSurface()
             .padding(.horizontal, 20)
-            OverviewDemandSection(openDemand: openDemand)
-            CockpitSection()
+            OverviewDemandSection { open($0, section: .overview) }
             TodaySection(compactWhenEmpty: true)
+            CockpitSection()
         }
         .padding(.top, 18).padding(.bottom, 20)
     }
 
     private var workspaceQueue: some View {
         let waiting = WorkspaceDemandQueue.waiting(in: vm.items)
-        let waitingIDs = Set(waiting.map(\.id))
         let recent = WorkspaceDemandQueue.recent(in: vm.items, ids: recents.ids)
-            .filter { !waitingIDs.contains($0.id) }
         return VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 5) {
                 Text("待我处理").dboardFont(size: 15, weight: .semibold)
@@ -68,8 +79,12 @@ struct WorkspaceOverview: View {
                         .dboardFont(size: 12).foregroundStyle(.secondary)
                 }
                 ForEach(waiting.prefix(showingAllWaiting ? waiting.count : 4), id: \.id) { item in
-                    WorkspaceDemandRow(item: item, detail: WorkspaceDemandQueue.action(for: item) ?? item.demandStatusLabel) {
-                        open(item)
+                    if let action = WorkspaceDemandAction.current(for: item) {
+                        WorkspaceDemandRow(item: item, detail: action.reason, actionTitle: action.title) {
+                            open(item, section: .workflow)
+                        }
+                        .accessibilityIdentifier("workspace-waiting-" + item.id)
+                        .demandKeyboardID("workspace-waiting-" + item.id)
                     }
                 }
                 if waiting.count > 4 {
@@ -84,7 +99,12 @@ struct WorkspaceOverview: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("继续上次").dboardFont(size: 15, weight: .semibold)
                     ForEach(recent.prefix(3), id: \.id) { item in
-                        WorkspaceDemandRow(item: item, detail: item.demandStatusLabel) { open(item) }
+                        let section = vm.recentDemandSection(for: item)
+                        WorkspaceDemandRow(item: item, detail: item.demandStatusLabel,
+                                           actionTitle: section == .workflow ? "继续处理" : nil) {
+                            open(item, section: section)
+                        }
+                        .accessibilityIdentifier("workspace-recent-" + item.id)
                     }
                 }
             }
@@ -93,9 +113,9 @@ struct WorkspaceOverview: View {
         .padding(14).workspaceSurface().padding(.horizontal, 20)
     }
 
-    private func open(_ item: DItem) {
-        if let openDemand { openDemand(item) }
-        else { vm.openDemandEditor(.inspect, item: item) }
+    private func open(_ item: DItem, section: WorkspaceDemandSection) {
+        if let openDemand { openDemand(item, section) }
+        else { vm.openWorkspaceDemandWindow(item, section: section) }
     }
 
     private func metric(_ title: String, _ value: Int, symbol: String, color: Color,
@@ -118,6 +138,7 @@ struct WorkspaceDemandRow: View {
     @EnvironmentObject private var vm: DBoardViewModel
     let item: DItem
     let detail: String
+    var actionTitle: String? = nil
     let open: () -> Void
 
     var body: some View {
@@ -127,9 +148,12 @@ struct WorkspaceDemandRow: View {
                 Text(item.id).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.displayTitle).dboardFont(size: 13, weight: .medium).lineLimit(2)
-                    Text(detail).dboardFont(size: 11).foregroundStyle(.secondary).lineLimit(1)
+                    Text(detail).dboardFont(size: 11).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Spacer(minLength: 4)
+                if let actionTitle {
+                    Text(actionTitle).dboardFont(size: 11, weight: .medium).foregroundStyle(Color.accentColor)
+                }
                 Image(systemName: "chevron.right").dboardFont(size: 10).foregroundStyle(.tertiary)
                     .accessibilityHidden(true)
             }
@@ -139,6 +163,7 @@ struct WorkspaceDemandRow: View {
             .contentShape(Rectangle())
         }
         .demandButtonStyle(.plain)
+        .accessibilityAddTraits(vm.selectedID == item.id ? .isSelected : [])
     }
 }
 
@@ -152,16 +177,19 @@ struct WorkspaceDemandDetail: View {
                     HStack {
                         Text(item.id).font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary)
                         Spacer()
-                        Button("独立打开", systemImage: "macwindow") { vm.openDemandEditor(.inspect, item: item) }
-                            .demandButtonStyle(.plain)
+                        Button("独立打开", systemImage: "macwindow") {
+                            vm.openWorkspaceDemandWindow(item, section: vm.workspaceDemandSection)
+                        }
+                        .demandButtonStyle(.plain)
+                        .accessibilityIdentifier("workspace-detach-demand")
                         Button { vm.selectedID = nil } label: { Image(systemName: "xmark") }
                             .demandButtonStyle(.plain).accessibilityLabel("清除需求选中")
                     }.padding(.horizontal, 20).padding(.vertical, 12)
                     Divider()
-                    ScrollView {
-                        ItemCardView(item: item, isolatedExpansion: true, prioritizesWorkflow: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }.id(item.id)
+                    WorkspaceDemandScroll(item: item, section: vm.workspaceDemandSection,
+                                          reveal: vm.workspaceDetailReveal, isolatedExpansion: true,
+                                          prioritizesWorkflow: true)
+                        .id(item.id)
                 }
             } else if let id = vm.selectedID,
                       let record = vm.demandArchives.records.first(where: { $0.id == id }) {
@@ -176,6 +204,33 @@ struct WorkspaceDemandDetail: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityIdentifier("workspace-demand-detail")
+    }
+}
+
+struct WorkspaceDemandScroll: View {
+    let item: DItem
+    let section: WorkspaceDemandSection
+    var reveal: UUID? = nil
+    let isolatedExpansion: Bool
+    var prioritizesWorkflow = false
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                ItemCardView(item: item, isolatedExpansion: isolatedExpansion,
+                             prioritizesWorkflow: prioritizesWorkflow || section == .workflow,
+                             scrollsToWorkflow: section == .workflow, detailReveal: reveal)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, isolatedExpansion ? 0 : 12)
+                    .id(WorkspaceDemandSection.overview)
+            }
+            .task(id: reveal) {
+                guard section == .workflow || reveal != nil else { return }
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                proxy.scrollTo(section, anchor: .top)
+            }
+        }
     }
 }
 

@@ -53,7 +53,6 @@ enum DemandCompletedCatalog {
 struct DemandListView: View {
     @EnvironmentObject var vm: DBoardViewModel
     @ObservedObject var store: DemandArchiveStore
-    @State private var inProgressExpanded = true
     var openDemand: ((DItem) -> Void)? = nil
 
     var body: some View {
@@ -61,6 +60,7 @@ struct DemandListView: View {
         let completed = vm.filteredItems.filter { $0.status == .completed }
         let archives = vm.filteredArchiveRecords
         let isDefault = vm.isDefaultDemandList
+        let inProgressExpanded = vm.workspaceInProgressExpanded
         let count = vm.filteredDemandCount
         let showCompleted = !completed.isEmpty || !archives.isEmpty || (isDefault && count > 0)
 
@@ -70,7 +70,7 @@ struct DemandListView: View {
             .padding(.horizontal, 20).padding(.bottom, 10)
         HStack {
             if isDefault && count > 0 {
-                Button { inProgressExpanded.toggle() } label: {
+                Button { vm.workspaceInProgressExpanded.toggle() } label: {
                     HStack(spacing: 8) {
                         Label("进行中", systemImage: "circle.lefthalf.filled").dboardFont(size: 15, weight: .semibold)
                         Text("\(open.count)").dboardFont(size: 12).foregroundStyle(.secondary).monospacedDigit()
@@ -90,10 +90,7 @@ struct DemandListView: View {
         }
         .padding(.horizontal, 20).padding(.bottom, 8)
         .onChange(of: isDefault) { _, isDefault in
-            if isDefault { inProgressExpanded = true }
-        }
-        .onChange(of: vm.selectedID) { _, id in
-            if isDefault && open.contains(where: { $0.id == id }) { inProgressExpanded = true }
+            if isDefault { vm.workspaceInProgressExpanded = true }
         }
         if count == 0 {
             EmptyWorkspaceState(icon: "magnifyingglass",
@@ -107,10 +104,11 @@ struct DemandListView: View {
                         Group {
                             if let openDemand {
                                 WorkspaceDemandRow(item: item, detail: item.demandStatusLabel) { openDemand(item) }
+                                    .accessibilityIdentifier("workspace-demand-open-" + item.id)
                                     .demandKeyboardID("workspace-demand-open-" + item.id)
                                     .contextMenu {
                                         Button("独立打开", systemImage: "macwindow") {
-                                            vm.openDemandEditor(.inspect, item: item)
+                                            vm.openWorkspaceDemandWindow(item)
                                         }
                                     }
                                     .padding(.horizontal, 16)

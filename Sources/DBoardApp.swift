@@ -327,8 +327,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             window.orderOut(nil)
             return
         }
+        if !isDetached || !window.isVisible || !focused {
+            detachPanel()
+            return
+        }
         if viewModel.editingFormCount == 0 { viewModel.workspacePage = .overview }
-        // A transient menu popover closes on external focus; hotkeys use the persistent workspace.
         detachPanel()
     }
 

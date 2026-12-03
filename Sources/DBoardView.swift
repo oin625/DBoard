@@ -96,9 +96,20 @@ final class DBoardViewModel: ObservableObject {
     @Published var syncKind: SyncKind = .idle
     @Published var expandedIDs: Set<String> = []
     @Published var paletteOpen = false
-    @Published var paletteQuery = ""
+    @Published var paletteQuery = "" {
+        didSet { if paletteQuery != oldValue { paletteSel = 0 } }
+    }
     @Published var paletteSel = 0
+    private let paletteFocus = WorkspaceResponderReturn()
     @Published var selectedID: String? = nil
+    @Published private(set) var workspaceDetailReveal: UUID?
+    @Published private(set) var workspaceReveal: WorkspaceRowReveal?
+    private var pageSelections: [WorkspacePage: String] = [:]
+    private var demandSections: [String: WorkspaceDemandSection] = [:]
+    var workspaceOffsets: [WorkspacePage: CGFloat] = [:]
+    @Published var workspaceInProgressExpanded = true
+    var workspaceDemandSection: WorkspaceDemandSection { selectedID.flatMap { demandSections[$0] } ?? .overview }
+    var demandWindowReturn: WorkspaceResponderReturn?
     @Published var editingFormCount = 0
     @Published var newItemDraft: DItemDraft?
     @Published var newItemFormOpen = false
@@ -120,7 +131,16 @@ final class DBoardViewModel: ObservableObject {
     private var feedbackDismiss: DispatchWorkItem?
     let spaces = WorkspaceSpaces()
     var space: DBoardSpace { get { spaces.selection } set { spaces.select(newValue) } }
-    @Published var workspacePage: WorkspacePage? = .overview
+    @Published var workspacePage: WorkspacePage? = .overview {
+        didSet {
+            let previous = oldValue ?? .overview
+            let current = workspacePage ?? .overview
+            guard previous != current else { return }
+            pageSelections[previous] = selectedID
+            selectedID = pageSelections[current]
+            workspaceReveal = nil
+        }
+    }
     @Published var demandFilter: DemandFilter = .all
     @Published var demandQuery = ""
     @Published var showingKnowledge = false
@@ -193,48 +213,118 @@ final class DBoardViewModel: ObservableObject {
     }
 
     func openDemandEditor(_ kind: DemandCardEditor.Kind, item: DItem, deliveryPlan: DemandDeliveryPlan? = nil,
-                          centerIn: NSRect? = nil, onPresented: (() -> Void)? = nil) {
-        guard kind != .chats || DemandChatPrivacy.isEnabled else { return }
+                          centerIn: NSRect? = nil, section: WorkspaceDemandSection = .overview,
+                          returningTo origin: WorkspaceResponderReturn? = nil,
+                          shouldPresent: (() -> Bool)? = nil, onPresented: (() -> Void)? = nil) {
+        guard shouldPresent?() != false, kind != .chats || DemandChatPrivacy.isEnabled else { return }
         if demandEditorInWindow, let dismissal = demandEditorDismissal,
            demandEditor?.id != item.id + ":" + kind.rawValue {
             dismissal { [weak self] in
                 self?.demandEditorDismissal = nil
                 self?.openDemandEditor(kind, item: item, deliveryPlan: deliveryPlan, centerIn: centerIn,
+                                       section: section, returningTo: origin, shouldPresent: shouldPresent,
                                        onPresented: onPresented)
             }
             return
         }
-        if allowsRemoteOperations && kind == .inspect { DemandQuickOpenRecents.shared.record(item.id) }
+        if kind == .inspect { recordDemandVisit(item.id, section: section) }
+        let editor = DemandCardEditor(kind: kind, item: item, deliveryPlan: deliveryPlan, section: section)
         if let presenter = demandWindowPresenter, kind == .inspect || demandEditorInWindow {
             demandWindowCenterRect = centerIn
+            demandWindowReturn = origin
             demandEditorInWindow = true
-            demandEditor = DemandCardEditor(kind: kind, item: item, deliveryPlan: deliveryPlan)
+            demandEditor = editor
             presenter(self)
             onPresented?()
             return
         }
         demandEditorInWindow = false
         NotificationCenter.default.post(name: .init("DBoardEditorWillOpen"), object: nil)
-        demandEditor = DemandCardEditor(kind: kind, item: item, deliveryPlan: deliveryPlan)
+        demandEditor = editor
         onPresented?()
     }
 
-    func selectWorkspaceDemand(_ id: String) {
-        guard selectedID != id else { return }
-        if allowsRemoteOperations { DemandQuickOpenRecents.shared.record(id) }
+    private func recordDemandVisit(_ id: String, section: WorkspaceDemandSection) {
+        demandSections[id] = section
+        if allowsRemoteOperations { DemandQuickOpenRecents.shared.record(id, section: section) }
+    }
+
+    func recentDemandSection(for item: DItem) -> WorkspaceDemandSection {
+        guard WorkspaceDemandAction.current(for: item) != nil else { return .overview }
+        return demandSections[item.id] ?? DemandQuickOpenRecents.shared.section(for: item.id)
+    }
+
+    func selectWorkspaceDemand(_ id: String, section: WorkspaceDemandSection = .overview) {
+        recordDemandVisit(id, section: section)
         selectedID = id
+        workspaceDetailReveal = UUID()
+    }
+
+    func openWorkspaceDemandWindow(_ item: DItem, section: WorkspaceDemandSection = .overview,
+                                   reopenSource: (() -> Void)? = nil) {
+        let source = NSApp.keyWindow
+        let page = workspacePage ?? .overview
+        let origin = WorkspaceResponderReturn(window: source, reopen: reopenSource, canRestore: { [weak self] in
+            guard let self, (self.workspacePage ?? .overview) == page,
+                  self.selectedID == item.id else { return false }
+            guard self.hasWorkspaceRow(item.id, on: page) else {
+                self.selectedID = nil
+                return false
+            }
+            return true
+        })
+        if selectedID != item.id || workspaceDemandSection != section {
+            selectWorkspaceDemand(item.id, section: section)
+        }
+        openDemandEditor(.inspect, item: item, centerIn: source?.screen?.visibleFrame, section: section,
+                         returningTo: origin)
+    }
+
+    private func hasWorkspaceRow(_ id: String, on page: WorkspacePage) -> Bool {
+        if page == .overview { return items.contains { $0.id == id && $0.status != .completed } }
+        return (!isDefaultDemandList || workspaceInProgressExpanded) && visibleOpenDemands.contains { $0.id == id }
+    }
+
+    func revealWorkspaceRow(_ id: String) {
+        workspaceReveal = WorkspaceRowReveal(page: workspacePage ?? .overview, target: id)
+    }
+
+    func consumeWorkspaceReveal(_ reveal: WorkspaceRowReveal) {
+        if workspaceReveal == reveal { workspaceReveal = nil }
+    }
+
+    func togglePalette(in window: NSWindow?) {
+        if paletteOpen { cancelPalette(); return }
+        paletteFocus.capture(window)
+        paletteQuery = ""
+        paletteSel = 0
+        paletteOpen = true
+    }
+
+    func cancelPalette() {
+        paletteOpen = false
+        paletteFocus.restoreResponder()
     }
 
     func focusItem(_ id: String) {
         if let item = items.first(where: { $0.id == id }) {
-            switch item.status {
-            case .pending: showDemands(.pending)
-            case .suspended: showDemands(.suspended)
-            case .inProgress, .completed: showDemands()
+            if !demandFilter.includes(item) || !DemandSearch.matches(item, query: demandQuery) ||
+                (isDefaultDemandList && (item.status == .pending || item.status == .suspended)) {
+                switch item.status {
+                case .pending: showDemands(.pending)
+                case .suspended: showDemands(.suspended)
+                case .completed: showDemands(.completed)
+                case .inProgress: showDemands()
+                }
+            } else if item.status == .completed && demandFilter != .completed {
+                showDemands(.completed)
+            } else {
+                workspacePage = .demands
             }
-            if allowsRemoteOperations { DemandQuickOpenRecents.shared.record(id) }
-            selectedID = id
+            workspaceInProgressExpanded = true
+            selectWorkspaceDemand(id)
             expandedIDs.insert(id)
+            revealWorkspaceRow(id)
         } else {
             demandArchives.reloadLocal()
             guard let record = demandArchives.records.first(where: { $0.item.id == id }) else {
@@ -252,6 +342,7 @@ final class DBoardViewModel: ObservableObject {
             demandQuery = record.item.id
         }
         selectedID = record.id
+        revealWorkspaceRow(record.id)
     }
 
     func showFeedback(_ message: String, failed: Bool = false) {
@@ -427,13 +518,21 @@ final class DBoardViewModel: ObservableObject {
     }
 
     // MARK: 键盘选中导航
-    func moveSel(_ d: Int) {
+    func moveSel(_ d: Int, opensDetail: Bool = false) {
         let ids = (demandFilter == .completed ? filteredItems : visibleOpenDemands).map(\.id)
         guard !ids.isEmpty else { return }
-        let cur = selectedID.flatMap { ids.firstIndex(of: $0) } ?? -1
-        selectedID = ids[(cur + d + ids.count) % ids.count]
+        let cur = selectedID.flatMap { ids.firstIndex(of: $0) }
+        let index = cur.map { ($0 + d + ids.count) % ids.count } ?? (d > 0 ? 0 : ids.count - 1)
+        workspaceInProgressExpanded = true
+        if opensDetail { selectWorkspaceDemand(ids[index]) }
+        else { selectedID = ids[index] }
+        revealWorkspaceRow(ids[index])
     }
-    func activateSel() { if let id = selectedID { toggleExpanded(id) } }
+    func activateSel() {
+        guard let id = selectedID else { return }
+        if !expandedIDs.contains(id) { selectWorkspaceDemand(id) }
+        toggleExpanded(id)
+    }
 
     func cycleStatus(_ id: String) {
         guard let item = items.first(where: { $0.id == id }) else { return }
@@ -520,6 +619,12 @@ final class DBoardViewModel: ObservableObject {
 }
 
 // MARK: - 根视图
+struct WorkspaceRowReveal: Equatable {
+    let page: WorkspacePage
+    let target: String
+    private let request = UUID()
+}
+
 struct DBoardRootView: View {
     @ObservedObject var personalStore: TryStore = .shared
     @EnvironmentObject var vm: DBoardViewModel
@@ -530,6 +635,7 @@ struct DBoardRootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var monitor: Any?
     @State private var windowNumber: Int?
+    @State private var wideWorkspace = false
     var popoverMode: Bool = false
 
     var body: some View {
@@ -541,7 +647,7 @@ struct DBoardRootView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             if vm.paletteOpen {
-                Color.black.opacity(0.2).ignoresSafeArea().onTapGesture { vm.paletteOpen = false }
+                Color.black.opacity(0.2).ignoresSafeArea().onTapGesture { vm.cancelPalette() }
                 CommandPalette().environmentObject(vm)
                     .transition(.opacity)
             }
@@ -586,7 +692,7 @@ struct DBoardRootView: View {
             vm.refreshCodeReviews()
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak vm] event in
                 guard event.window?.windowNumber == windowNumber else { return event }
-                return Self.handleKey(event, vm: vm, personalStore: personalStore) {
+                return Self.handleKey(event, vm: vm, personalStore: personalStore, wideWorkspace: wideWorkspace) {
                     guard let app = NSApp.delegate as? AppDelegate else { return }
                     if popoverMode { app.closeMainPopover() } else { app.hidePanelWindow() }
                 }
@@ -642,7 +748,7 @@ struct DBoardRootView: View {
                 .navigationTitle((vm.workspacePage ?? .overview).title)
                 .toolbar {
                     ToolbarItemGroup(placement: .automatic) {
-                        Button { vm.paletteQuery = ""; vm.paletteSel = 0; vm.paletteOpen = true } label: {
+                        Button { vm.togglePalette(in: NSApp.keyWindow) } label: {
                             Image(systemName: "magnifyingglass")
                         }
                         DBoardModuleMenu()
@@ -660,9 +766,10 @@ struct DBoardRootView: View {
     private var desktopWorkspace: some View {
         GeometryReader { geometry in
             let page = vm.workspacePage ?? .overview
-            let showsDetail = geometry.size.width >= 990 && (page == .overview || page == .demands)
+            let wide = geometry.size.width >= 990
+            let showsDetail = wide && (page == .overview || page == .demands)
             HStack(spacing: 0) {
-                workspaceContent(openDemand: showsDetail ? { vm.selectWorkspaceDemand($0.id) } : nil)
+                workspaceContent(showsDetail: showsDetail)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if showsDetail {
                     Divider()
@@ -670,41 +777,48 @@ struct DBoardRootView: View {
                         .frame(width: max(510, geometry.size.width * 0.51))
                 }
             }
-        }
-    }
-
-    private func workspaceContent(openDemand: ((DItem) -> Void)? = nil) -> some View {
-        ScrollViewReader { proxy in
-            ScrollView(.vertical) {
-                VStack(spacing: 0) {
-                    switch vm.workspacePage ?? .overview {
-                    case .overview:
-                        WorkspaceOverview(openDemand: openDemand)
-                    case .demands:
-                        DemandListView(store: vm.demandArchives, openDemand: openDemand)
-                    case .todos:
-                        TodaySection()
-                    case .history:
-                        DemandArchiveSection(store: vm.demandArchives)
-                        if !vm.prevSecs.isEmpty {
-                            Divider().padding(16)
-                            Text("零碎历史").dboardFont(size: 14, weight: .semibold)
-                                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16)
-                            ForEach(vm.prevSecs, id: \.dateLabel) { HistoryBlockView(sec: $0) }
-                        }
-                    }
-                }.padding(.bottom, 16)
-            }
-            .id(vm.workspacePage ?? .overview)
-            .onChange(of: vm.selectedID, initial: true) { _, id in
-                if let id, (vm.workspacePage ?? .overview) != .overview {
-                    proxy.scrollTo(id, anchor: openDemand == nil ? .center : nil)
+            .onChange(of: wide, initial: true) { previous, current in
+                wideWorkspace = current
+                if previous && !current, page == .demands, let id = vm.selectedID,
+                   vm.visibleOpenDemands.contains(where: { $0.id == id }) {
+                    vm.expandedIDs.insert(id)
+                    vm.revealWorkspaceRow(id)
                 }
             }
         }
     }
 
-    static func handleKey(_ event: NSEvent, vm: DBoardViewModel?, personalStore: TryStore? = nil, dismiss: (() -> Void)? = nil) -> NSEvent? {
+    private func workspaceContent(showsDetail: Bool = false) -> some View {
+        let page = vm.workspacePage ?? .overview
+        return WorkspacePageScroll(page: page, remembersOffset: !popoverMode) {
+            switch page {
+            case .overview:
+                WorkspaceOverview { item, section in
+                    if showsDetail { vm.selectWorkspaceDemand(item.id, section: section) }
+                    else {
+                        vm.openWorkspaceDemandWindow(item, section: section, reopenSource: popoverMode ? {
+                            (NSApp.delegate as? AppDelegate)?.togglePopover()
+                        } : nil)
+                    }
+                }
+            case .demands:
+                DemandListView(store: vm.demandArchives, openDemand: showsDetail ? { vm.selectWorkspaceDemand($0.id) } : nil)
+            case .todos:
+                TodaySection()
+            case .history:
+                DemandArchiveSection(store: vm.demandArchives)
+                if !vm.prevSecs.isEmpty {
+                    Divider().padding(16)
+                    Text("零碎历史").dboardFont(size: 14, weight: .semibold)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16)
+                    ForEach(vm.prevSecs, id: \.dateLabel) { HistoryBlockView(sec: $0) }
+                }
+            }
+        }.id(page)
+    }
+
+    static func handleKey(_ event: NSEvent, vm: DBoardViewModel?, personalStore: TryStore? = nil,
+                          wideWorkspace: Bool = false, dismiss: (() -> Void)? = nil) -> NSEvent? {
         guard let vm, event.window?.attachedSheet == nil else { return event }
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if let editor = event.window?.firstResponder as? NSTextView, editor.hasMarkedText() { return event }
@@ -729,14 +843,14 @@ struct DBoardRootView: View {
         }
         let c = (event.charactersIgnoringModifiers ?? "").lowercased()
         if mods.contains(.command) && c == "k" {
-            vm.paletteOpen.toggle(); vm.paletteQuery = ""; vm.paletteSel = 0; return nil
+            vm.togglePalette(in: event.window); return nil
         }
         if vm.paletteOpen {
             switch event.keyCode {
-            case 53: vm.paletteOpen = false; return nil
+            case 53: vm.cancelPalette(); return nil
             case 125: vm.paletteMove(1); return nil
             case 126: vm.paletteMove(-1); return nil
-            case 36: vm.paletteRun(); return nil
+            case 36, 76: if !event.isARepeat { vm.paletteRun() }; return nil
             default: return event
             }
         }
@@ -748,9 +862,12 @@ struct DBoardRootView: View {
             return nil
         }
         if mods.isEmpty && (c == "j" || c == "k") {
-            vm.workspacePage = .demands; vm.moveSel(c == "j" ? 1 : -1); return nil
+            vm.workspacePage = .demands; vm.moveSel(c == "j" ? 1 : -1, opensDetail: wideWorkspace); return nil
         }
-        if mods.isEmpty && event.keyCode == 36 { vm.activateSel(); return nil }
+        if mods.isEmpty && event.keyCode == 36, vm.workspacePage == .demands {
+            if !wideWorkspace { vm.activateSel() }
+            return nil
+        }
         if event.keyCode == 53 {
             if vm.selectedID != nil { vm.selectedID = nil }
             else if let dismiss { dismiss() }
@@ -758,6 +875,42 @@ struct DBoardRootView: View {
             return nil
         }
         return event
+    }
+}
+
+struct WorkspacePageScroll<Content: View>: View {
+    @EnvironmentObject private var vm: DBoardViewModel
+    let page: WorkspacePage
+    let remembersOffset: Bool
+    @ViewBuilder let content: () -> Content
+    @State private var position = ScrollPosition()
+    @State private var restoredOffset = false
+
+    var body: some View {
+        let reveal = vm.workspaceReveal.flatMap { $0.page == page ? $0 : nil }
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(spacing: 0, content: content).padding(.bottom, 16)
+            }
+            .accessibilityIdentifier("workspace-page-scroll")
+            .scrollPosition($position)
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                max(0, geometry.contentOffset.y + geometry.contentInsets.top)
+            } action: { _, offset in
+                if remembersOffset && restoredOffset { vm.workspaceOffsets[page] = offset }
+            }
+            .task(id: reveal) {
+                await Task.yield()
+                guard !Task.isCancelled, (vm.workspacePage ?? .overview) == page else { return }
+                if let reveal, vm.workspaceReveal == reveal {
+                    proxy.scrollTo(reveal.target, anchor: .top)
+                    vm.consumeWorkspaceReveal(reveal)
+                } else if !restoredOffset, remembersOffset, let offset = vm.workspaceOffsets[page], offset > 0 {
+                    position.scrollTo(y: offset)
+                }
+                restoredOffset = true
+            }
+        }
     }
 }
 
@@ -791,8 +944,7 @@ struct CommandPalette: View {
                     if entries.indices.contains(index) { proxy.scrollTo(entries[index].id) }
                 }
                 .onChange(of: vm.paletteQuery) { _, _ in
-                    vm.paletteSel = 0
-                    if let first = entries.first { proxy.scrollTo(first.id, anchor: .top) }
+                    if entries.indices.contains(vm.paletteSel) { proxy.scrollTo(entries[vm.paletteSel].id) }
                 }
             }
             Divider()
@@ -959,6 +1111,8 @@ struct ItemCardView: View {
     var appearDelay: Double = 0
     var isolatedExpansion = false
     var prioritizesWorkflow = false
+    var scrollsToWorkflow = false
+    var detailReveal: UUID? = nil
     @State private var detailExpanded = true
     @State private var hovered = false
     var expanded: Bool { isolatedExpansion ? detailExpanded : vm.expandedIDs.contains(item.id) }
@@ -980,6 +1134,9 @@ struct ItemCardView: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: expanded)
         .onHover { hovered = $0 }
         .onChange(of: expanded) { _, open in if !open { showingAllProgress = false } }
+        .onChange(of: detailReveal) { _, _ in
+            if scrollsToWorkflow { detailExpanded = true }
+        }
     }
 
     @ViewBuilder
@@ -999,7 +1156,10 @@ struct ItemCardView: View {
             VStack(alignment: .leading, spacing: 6) {
                     Button {
                         if isolatedExpansion { detailExpanded.toggle() }
-                        else { vm.toggleExpanded(item.id) }
+                        else {
+                            if !expanded { vm.selectWorkspaceDemand(item.id) }
+                            vm.toggleExpanded(item.id)
+                        }
                     } label: {
                         cardHeader
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1029,7 +1189,7 @@ struct ItemCardView: View {
                     HStack(spacing: 8) { ProgressView().controlSize(.small); Text("归档处理中…").dboardFont(size: 11) }
                 }
                 if expanded {
-                    if prioritizesWorkflow { workflowActions }
+                    if prioritizesWorkflow { workflowActions.id(WorkspaceDemandSection.workflow) }
                     DemandContextView(item: item)
                     cardDetails
                     IncidentResultView(item: item)
@@ -1045,10 +1205,16 @@ struct ItemCardView: View {
         .contentShape(Rectangle())
     }
 
-    @ViewBuilder
     private var workflowActions: some View {
-        if !item.isIncident { DemandIntegrationControls(item: item) }
-        actionBar
+        VStack(alignment: .leading, spacing: 6) {
+            if scrollsToWorkflow {
+                Text(item.id + " · " + (WorkspaceDemandAction.current(for: item)?.title ?? "需求操作"))
+                    .dboardFont(size: 13, weight: .semibold)
+                    .accessibilityIdentifier("workspace-workflow-" + item.id)
+            }
+            if !item.isIncident { DemandIntegrationControls(item: item) }
+            actionBar
+        }
     }
 
     private var canRequestAcceptance: Bool {
