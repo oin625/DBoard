@@ -14,14 +14,17 @@ enum DemandQuickOpenScope: String, CaseIterable {
 }
 
 /// Remember actual detail visits, independently of AI feedback and demand status.
-final class DemandQuickOpenRecents {
+final class DemandQuickOpenRecents: ObservableObject {
     static let shared = DemandQuickOpenRecents()
     private let defaults: UserDefaults
     private let key = "dboard.quickopen.recentIDs"
     var ids: [String] { defaults.stringArray(forKey: key) ?? [] }
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
     func record(_ id: String) {
-        defaults.set(Array(([id] + ids.filter { $0 != id }).prefix(64)), forKey: key)
+        let recent = ids
+        guard recent.first != id else { return }
+        objectWillChange.send()
+        defaults.set(Array(([id] + recent.filter { $0 != id }).prefix(64)), forKey: key)
     }
 }
 

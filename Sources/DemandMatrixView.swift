@@ -25,11 +25,13 @@ struct DemandMatrixView: View {
     let items: [DItem]
     @StateObject private var dragging: DemandMatrixDragSession
     private let onMove: ((DemandMatrixDrag, ItemPriority) -> Bool)?
+    private let onOpen: ((DItem) -> Void)?
 
     init(items: [DItem], dragging: DemandMatrixDragSession = .init(),
-         onMove: ((DemandMatrixDrag, ItemPriority) -> Bool)? = nil) {
+         onOpen: ((DItem) -> Void)? = nil, onMove: ((DemandMatrixDrag, ItemPriority) -> Bool)? = nil) {
         self.items = DemandMatrix.openItems(items)
         _dragging = StateObject(wrappedValue: dragging)
+        self.onOpen = onOpen
         self.onMove = onMove
     }
 
@@ -87,7 +89,7 @@ struct DemandMatrixView: View {
         HStack(alignment: .top, spacing: 16) {
             ForEach(priorities, id: \.rawValue) { priority in
                 DemandQuadrant(priority: priority, items: DemandMatrix.items(items, in: priority),
-                    dragging: dragging, onMove: onMove)
+                    dragging: dragging, onMove: onMove, onOpen: onOpen)
                     .frame(maxWidth: .infinity)
             }
         }
@@ -119,6 +121,7 @@ private struct DemandQuadrant: View {
     let items: [DItem]
     @ObservedObject var dragging: DemandMatrixDragSession
     let onMove: ((DemandMatrixDrag, ItemPriority) -> Bool)?
+    let onOpen: ((DItem) -> Void)?
     private var isTargeted: Bool { dragging.target == priority }
 
     var body: some View {
@@ -144,7 +147,7 @@ private struct DemandQuadrant: View {
                 ScrollView {
                     LazyVStack(spacing: 6) {
                         ForEach(items, id: \.id) { item in
-                            DemandMatrixCard(item: item, dragging: dragging, onMove: onMove)
+                            DemandMatrixCard(item: item, dragging: dragging, onMove: onMove, onOpen: onOpen)
                                 .opacity(dragging.active?.id == item.id ? 0.35 : 1)
                         }
                     }.padding(8)
@@ -175,6 +178,7 @@ struct DemandMatrixCard: View {
     let item: DItem
     var dragging: DemandMatrixDragSession? = nil
     var onMove: ((DemandMatrixDrag, ItemPriority) -> Bool)? = nil
+    var onOpen: ((DItem) -> Void)? = nil
     @State private var hovered = false
 
     private var interaction: DemandMatrixCardInteraction {
@@ -217,7 +221,7 @@ struct DemandMatrixCard: View {
             }
         }
         .padding(10)
-        .workspaceSurface(radius: 11, highlighted: hovered)
+        .workspaceSurface(radius: 11, highlighted: hovered || (onOpen != nil && vm.selectedID == item.id))
         .onHover { hovered = $0 }
         .background {
             GeometryReader { proxy in
@@ -235,7 +239,8 @@ struct DemandMatrixCard: View {
     }
 
     private func open() {
-        vm.openDemandEditor(.inspect, item: item)
+        if let onOpen { onOpen(item) }
+        else { vm.openDemandEditor(.inspect, item: item) }
     }
 }
 

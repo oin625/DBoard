@@ -215,6 +215,12 @@ final class DBoardViewModel: ObservableObject {
         demandEditor = DemandCardEditor(kind: kind, item: item, deliveryPlan: deliveryPlan)
     }
 
+    func selectWorkspaceDemand(_ id: String) {
+        guard selectedID != id else { return }
+        if allowsRemoteOperations { DemandQuickOpenRecents.shared.record(id) }
+        selectedID = id
+    }
+
     func focusItem(_ id: String) {
         if let item = items.first(where: { $0.id == id }) {
             switch item.status {
@@ -222,6 +228,7 @@ final class DBoardViewModel: ObservableObject {
             case .suspended: showDemands(.suspended)
             case .inProgress, .completed: showDemands()
             }
+            if allowsRemoteOperations { DemandQuickOpenRecents.shared.record(id) }
             selectedID = id
             expandedIDs.insert(id)
         } else {
@@ -599,7 +606,7 @@ struct DBoardRootView: View {
                     }
                     .demandButtonStyle(.plain).padding(.horizontal, 20).padding(.vertical, 12)
                 }
-                workspaceContent
+                workspaceContent()
                 FooterView()
             }
         } else {
@@ -623,7 +630,7 @@ struct DBoardRootView: View {
                 .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 260)
             } detail: {
                 VStack(spacing: 0) {
-                    workspaceContent
+                    desktopWorkspace
                     FooterView()
                 }
                 .frame(minWidth: 480)
@@ -646,15 +653,31 @@ struct DBoardRootView: View {
 
     }
 
-    private var workspaceContent: some View {
+    private var desktopWorkspace: some View {
+        GeometryReader { geometry in
+            let page = vm.workspacePage ?? .overview
+            let showsDetail = geometry.size.width >= 990 && (page == .overview || page == .demands)
+            HStack(spacing: 0) {
+                workspaceContent(openDemand: showsDetail ? { vm.selectWorkspaceDemand($0.id) } : nil)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if showsDetail {
+                    Divider()
+                    WorkspaceDemandDetail()
+                        .frame(width: max(510, geometry.size.width * 0.51))
+                }
+            }
+        }
+    }
+
+    private func workspaceContent(openDemand: ((DItem) -> Void)? = nil) -> some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
                 VStack(spacing: 0) {
                     switch vm.workspacePage ?? .overview {
                     case .overview:
-                        WorkspaceOverview()
+                        WorkspaceOverview(openDemand: openDemand)
                     case .demands:
-                        DemandListView(store: vm.demandArchives)
+                        DemandListView(store: vm.demandArchives, openDemand: openDemand)
                     case .todos:
                         TodaySection()
                     case .history:
@@ -669,8 +692,10 @@ struct DBoardRootView: View {
                 }.padding(.bottom, 16)
             }
             .id(vm.workspacePage ?? .overview)
-            .onChange(of: vm.selectedID) { _, id in
-                if let id { proxy.scrollTo(id, anchor: .center) }
+            .onChange(of: vm.selectedID, initial: true) { _, id in
+                if let id, (vm.workspacePage ?? .overview) != .overview {
+                    proxy.scrollTo(id, anchor: openDemand == nil ? .center : nil)
+                }
             }
         }
     }
@@ -737,7 +762,8 @@ struct CommandPalette: View {
     @EnvironmentObject var vm: DBoardViewModel
     @FocusState private var focused: Bool
     var body: some View {
-        VStack(spacing: 0) {
+        let entries = vm.paletteEntries
+        return VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("搜索需求、模块或动作…", text: $vm.paletteQuery)
@@ -747,17 +773,23 @@ struct CommandPalette: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 2) {
-                        ForEach(Array(vm.paletteEntries.enumerated()), id: \.element.id) { index, entry in
-                            PaletteRow(entry: entry, selected: index == vm.paletteSel).id(index)
+                        ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                            PaletteRow(entry: entry, selected: index == vm.paletteSel).id(entry.id)
                         }
-                        if vm.paletteEntries.isEmpty {
+                        if entries.isEmpty {
                             EmptyWorkspaceState(icon: "magnifyingglass", title: "没有匹配项",
                                 detail: "试试需求编号、服务、日志、发布或技能。",
                                 actionTitle: "清空搜索", action: { vm.paletteQuery = "" })
                         }
                     }.padding(8)
                 }
-                .onChange(of: vm.paletteSel) { _, index in proxy.scrollTo(index, anchor: .center) }
+                .onChange(of: vm.paletteSel) { _, index in
+                    if entries.indices.contains(index) { proxy.scrollTo(entries[index].id) }
+                }
+                .onChange(of: vm.paletteQuery) { _, _ in
+                    vm.paletteSel = 0
+                    if let first = entries.first { proxy.scrollTo(first.id, anchor: .top) }
+                }
             }
             Divider()
             Text("↑↓ 选择 · Enter 打开 · Esc 收起")
@@ -768,7 +800,6 @@ struct CommandPalette: View {
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5))
         .shadow(color: .black.opacity(0.12), radius: 16, y: 8)
         .onAppear { focused = true }
-        .onChange(of: vm.paletteQuery) { _, _ in vm.paletteSel = 0 }
     }
 }
 
@@ -923,6 +954,7 @@ struct ItemCardView: View {
     let item: DItem
     var appearDelay: Double = 0
     var isolatedExpansion = false
+    var prioritizesWorkflow = false
     @State private var detailExpanded = true
     @State private var hovered = false
     var expanded: Bool { isolatedExpansion ? detailExpanded : vm.expandedIDs.contains(item.id) }
@@ -993,6 +1025,7 @@ struct ItemCardView: View {
                     HStack(spacing: 8) { ProgressView().controlSize(.small); Text("归档处理中…").dboardFont(size: 11) }
                 }
                 if expanded {
+                    if prioritizesWorkflow { workflowActions }
                     DemandContextView(item: item)
                     cardDetails
                     IncidentResultView(item: item)
@@ -1002,11 +1035,16 @@ struct ItemCardView: View {
                     DemandWorktreesSection(item: item)
                     DemandArtifactsButton(item: item)
                     if !item.isIncident || item.execution != nil { DemandDebuggingView(item: item) }
-                    if !item.isIncident { DemandIntegrationControls(item: item) }
-                    actionBar
+                    if !prioritizesWorkflow { workflowActions }
                 }
         }
         .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private var workflowActions: some View {
+        if !item.isIncident { DemandIntegrationControls(item: item) }
+        actionBar
     }
 
     private var canRequestAcceptance: Bool {

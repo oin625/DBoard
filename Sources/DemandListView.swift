@@ -54,6 +54,7 @@ struct DemandListView: View {
     @EnvironmentObject var vm: DBoardViewModel
     @ObservedObject var store: DemandArchiveStore
     @State private var inProgressExpanded = true
+    var openDemand: ((DItem) -> Void)? = nil
 
     var body: some View {
         let open = vm.visibleOpenDemands
@@ -103,7 +104,20 @@ struct DemandListView: View {
             if !isDefault || inProgressExpanded {
                 VStack(spacing: 10) {
                     ForEach(open, id: \.id) { item in
-                        ItemCardView(item: item, appearDelay: 0).id(item.id)
+                        Group {
+                            if let openDemand {
+                                WorkspaceDemandRow(item: item, detail: item.demandStatusLabel) { openDemand(item) }
+                                    .demandKeyboardID("workspace-demand-open-" + item.id)
+                                    .contextMenu {
+                                        Button("独立打开", systemImage: "macwindow") {
+                                            vm.openDemandEditor(.inspect, item: item)
+                                        }
+                                    }
+                                    .padding(.horizontal, 16)
+                            } else {
+                                ItemCardView(item: item, appearDelay: 0)
+                            }
+                        }.id(item.id)
                     }
                 }
                 .padding(.horizontal, 4)

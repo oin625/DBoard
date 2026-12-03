@@ -143,7 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
         // 创建可拖拽/可缩放的浮动窗口
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 900, height: 740),
+            contentRect: NSRect(x: 0, y: 0, width: min(1260, NSScreen.main?.visibleFrame.width ?? 1260), height: 740),
             styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
