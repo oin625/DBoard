@@ -51,6 +51,139 @@ final class DemandDebuggingTests: XCTestCase {
                           "--stage", stage, "--no-sync"] + (stage == "developing" ? [] : ["--expect-code", try XCTUnwrap(item["code_revision"] as? String)]) + extra)
     }
 
+    private func classifyChange(_ file: URL, as impact: String) throws {
+        let response = try cli(file, ["show", "D014"])
+        let item = try XCTUnwrap(response["item"] as? [String: Any])
+        let code = impact == "implementation" ? [] : ["--expect-code", try XCTUnwrap(item["code_revision"] as? String)]
+        _ = try cli(file, ["report", "D014", "--expect-title", try XCTUnwrap(item["title"] as? String),
+                          "--expect-revision", try XCTUnwrap(item["revision"] as? String), "--no-sync",
+                          "--summary", "已核对追加变更。", "--details", "根据变更和当前实现逐项确认影响范围。",
+                          "--change-impact", impact] + code)
+    }
+
+    func testHumanIntegrationAndCodeFixRoundTripThroughOrdinaryContext() throws {
+        try fixture { file in
+            let id = "D014"
+            func item() throws -> DItem { try DItemStore.currentItem(id: id, at: file) }
+            XCTAssertEqual(try item().demandPhase, .developing)
+            try report(file, stage: "development-complete")
+            XCTAssertEqual(try item().demandPhase, .developmentComplete)
+            try report(file, stage: "debug-testing")
+            XCTAssertEqual(try item().demandPhase, .testing)
+            try report(file, stage: "debug-page-ready", extra: ["--debug-page", "/test-console/existing"])
+            XCTAssertEqual(try item().demandPhase, .testing)
+            XCTAssertFalse(DItemStore.updateIntegration(id: id, action: .pass, at: file))
+            try report(file, stage: "testing-passed")
+            XCTAssertEqual(try item().demandPhase, .integrating)
+            XCTAssertFalse(try item().canAcceptDemand)
+            XCTAssertTrue(FileMutator.setStatus(id: id, newStatusRaw: ItemStatus.suspended.rawValue, at: file))
+            XCTAssertEqual(try item().demandPhase, .integrating)
+            XCTAssertFalse(DItemStore.updateIntegration(id: id, action: .pass, at: file))
+            XCTAssertTrue(FileMutator.setStatus(id: id, newStatusRaw: ItemStatus.inProgress.rawValue, at: file))
+            let issue = DemandWorkflow.Issue(id: UUID(), reproduction: "发送重复验券请求", expected: "返回原结果",
+                actual: "第二次返回未知错误", evidence: "traceId: fixture-id\n![截图](</tmp/dboard-workflow-fixture.png>)")
+            XCTAssertTrue(DItemStore.updateIntegration(id: id, action: .record(issue), at: file))
+            XCTAssertEqual(try item().demandPhase, .integrating)
+            XCTAssertFalse(try XCTUnwrap(item().workflow?.issues.first).resolved)
+            for options in [[], ["--full"]] {
+                let context = try cli(file, ["context", id] + options)
+                let text = try XCTUnwrap(context["context"] as? String)
+                for value in [issue.reproduction, issue.expected, issue.actual, "fixture-id", "复用已有 audi 页面"] {
+                    XCTAssertTrue(text.contains(value), value)
+                }
+                XCTAssertEqual((context["images"] as? [[String: Any]])?.first?["path"] as? String, "/tmp/dboard-workflow-fixture.png")
+            }
+            try report(file, stage: "developing")
+            XCTAssertEqual(try item().demandPhase, .developing)
+            try "fix".write(to: file.deletingLastPathComponent().appendingPathComponent("ultra/fix.swift"), atomically: true, encoding: .utf8)
+            try report(file, stage: "development-complete")
+            try report(file, stage: "debug-page-ready")
+            try report(file, stage: "testing-passed")
+            XCTAssertEqual(try item().demandPhase, .integrating)
+            XCTAssertEqual(try item().execution?.debugPage, "/test-console/existing")
+            XCTAssertFalse(try item().canAcceptDemand)
+            XCTAssertTrue(DItemStore.updateIntegration(id: id, action: .resolve(issue.id), at: file))
+            XCTAssertTrue(DItemStore.updateIntegration(id: id, action: .pass, at: file))
+            XCTAssertEqual(try item().demandPhase, .waitingAcceptance)
+            try report(file, stage: "development-complete")
+            try report(file, stage: "debug-page-ready")
+            try report(file, stage: "testing-passed")
+            XCTAssertTrue(try item().canAcceptDemand)
+            let context = try cli(file, ["context", id])
+            XCTAssertFalse((context["context"] as? String ?? "").contains("## 未解决的联调问题"))
+        }
+    }
+
+    func testUserCanConfirmCurrentIntegrationWhileOldAIVerificationStaysInvalid() throws {
+        try fixture { file in
+            let id = "D014"
+            func item() throws -> DItem { try DItemStore.currentItem(id: id, at: file) }
+            try report(file, stage: "developing")
+            let oldExecution = try item().execution
+            XCTAssertNotNil(DItemStore.appendChange(id: id, intent: "追加联调范围", at: file))
+            XCTAssertEqual(try item().demandPhase, .changeReview)
+            XCTAssertTrue(DItemStore.updateIntegration(id: id, action: .confirmStarted, at: file))
+            XCTAssertEqual(try item().demandStatusLabel, "进行中 · 联调中")
+            XCTAssertEqual(try item().execution, oldExecution)
+            XCTAssertTrue(try item().executionNeedsReview)
+            XCTAssertFalse(try item().canAcceptDemand)
+            let context = try cli(file, ["context", id])
+            let state = try XCTUnwrap(context["item"] as? [String: Any])
+            XCTAssertEqual(state["detail_status"] as? String, "联调中")
+            XCTAssertEqual(state["change_review_pending"] as? Bool, true)
+            XCTAssertFalse((context["context"] as? String ?? "").contains("当前范围的 AI 试调已交接"))
+            XCTAssertTrue(DItemStore.updateIntegration(id: id, action: .pass, at: file))
+            XCTAssertTrue(try item().canAcceptDemand)
+            let code = file.deletingLastPathComponent().appendingPathComponent("ultra/updated.swift")
+            try "after human verification".write(to: code, atomically: true, encoding: .utf8)
+            XCTAssertFalse(try item().canAcceptDemand)
+            XCTAssertEqual(try item().demandPhase, .integrating)
+            XCTAssertTrue(DItemStore.updateIntegration(id: id, action: .pass, at: file))
+            XCTAssertTrue(try item().canAcceptDemand)
+            XCTAssertNotNil(DItemStore.appendChange(id: id, intent: "再次追加需求范围", at: file))
+            XCTAssertEqual(try item().demandPhase, .changeReview)
+            XCTAssertFalse(try item().canAcceptDemand)
+        }
+    }
+
+    func testChangeClassificationRestoresOnlyApplicablePhasesAndPreservesPage() throws {
+        try fixture { file in
+            let id = "D014"
+            let route = "/test-console/existing"
+            func item() throws -> DItem { try DItemStore.currentItem(id: id, at: file) }
+            try report(file, stage: "development-complete")
+            try report(file, stage: "debug-page-ready", extra: ["--debug-page", route])
+            try report(file, stage: "testing-passed")
+            XCTAssertEqual(try item().demandPhase, .integrating)
+            XCTAssertTrue(DItemStore.updateIntegration(id: id, action: .pass, at: file))
+            for (impact, phase) in [("none", DemandWorkflow.Phase.waitingAcceptance), ("acceptance", .waitingAcceptance), ("tests", .testing)] {
+                let change = try XCTUnwrap(DItemStore.appendChange(id: id, intent: "追加范围：\(impact)", at: file))
+                XCTAssertEqual(try item().status, .inProgress)
+                XCTAssertEqual(try item().demandPhase, .changeReview)
+                XCTAssertFalse(try item().canAcceptDemand)
+                XCTAssertFalse(DItemStore.updateIntegration(id: id, action: .pass, at: file))
+                let context = try cli(file, ["context", id, "--change", change.id])
+                XCTAssertEqual((context["item"] as? [String: Any])?["detail_status"] as? String, "变更待核验")
+                try classifyChange(file, as: impact)
+                XCTAssertEqual(try item().demandPhase, phase)
+                XCTAssertEqual(try item().execution?.debugPage, route)
+            }
+            try report(file, stage: "debug-page-ready")
+            try report(file, stage: "testing-passed")
+            XCTAssertEqual(try item().demandPhase, .integrating)
+            XCTAssertNotNil(DItemStore.appendChange(id: id, intent: "追加实现变更", at: file))
+            try classifyChange(file, as: "implementation")
+            XCTAssertEqual(try item().demandPhase, .developing)
+            try report(file, stage: "development-complete")
+            try report(file, stage: "debug-page-ready")
+            try report(file, stage: "testing-passed")
+            XCTAssertEqual(try item().demandPhase, .integrating)
+            XCTAssertEqual(try item().execution?.debugPage, route)
+            XCTAssertEqual(try item().changes.count, 4)
+            XCTAssertFalse(try DemandOverview.render(String(contentsOf: file, encoding: .utf8)).contains("dboard-workflow"))
+        }
+    }
+
     @MainActor
     func testCodeChangesInvalidateCLIAndPanelWithoutChangingDemandScope() throws {
         try fixture { file in

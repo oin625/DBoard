@@ -252,7 +252,7 @@ struct DemandQuickOpenView: View {
                     Text(entry.id).font(.system(size: 11, weight: .medium, design: .monospaced))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Text(entry.item.status.label).dboardFont(size: 10, weight: .medium)
+                    Text(entry.item.demandStatusLabel).dboardFont(size: 10, weight: .medium)
                         .foregroundStyle(accent).padding(.horizontal, 8).padding(.vertical, 4)
                         .background(accent.opacity(0.075), in: Capsule())
                 }
@@ -262,7 +262,7 @@ struct DemandQuickOpenView: View {
                 if !entry.item.reminder.trimmed.isEmpty {
                     Text(entry.item.reminder).dboardFont(size: 14, weight: .medium)
                         .foregroundStyle(accent).lineLimit(2).layoutPriority(1)
-                } else if let stage = entry.item.execution?.stage {
+                } else if entry.item.isIncident, let stage = entry.item.execution?.stage {
                     Text(stage.label).dboardFont(size: 12).foregroundStyle(accent).lineLimit(2)
                 }
                 if let latest = entry.item.milestones.last, !latest.summary.trimmed.isEmpty {
@@ -344,8 +344,8 @@ struct DemandQuickOpenView: View {
                     Text(entry.id).font(.system(size: 10, weight: .medium, design: .monospaced))
                         .foregroundStyle(.secondary).lineLimit(1)
                     Spacer(minLength: 2)
-                    Text(entry.item.status.label).dboardFont(size: 9, weight: .medium)
-                        .foregroundStyle(accent).lineLimit(1)
+                    Text(entry.item.demandStatusLabel).dboardFont(size: 9, weight: .medium)
+                        .foregroundStyle(accent).lineLimit(2)
                 }
                 Text(entry.item.displayTitle)
                     .dboardFont(size: 13, weight: chosen ? .semibold : .medium)

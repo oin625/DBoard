@@ -100,6 +100,8 @@ struct DItem {
     var chatLinks: DemandChatLinks? = nil
     var chatReadError: String? = nil
     var execution: DemandExecution? = nil
+    var workflow: DemandWorkflow? = nil
+    var workflowReadError: String? = nil
     var executionScope: String = ""
     var executionReadError: String? = nil
     var executionRepositories: [DemandVersion.Repository] = []
@@ -583,6 +585,8 @@ enum CacheParser {
                 items[index].environmentRepositories = try DemandVersion.environmentHints(block)
             }
             catch { items[index].executionReadError = error.localizedDescription }
+            do { items[index].workflow = try DemandWorkflow.read(block) }
+            catch { items[index].workflowReadError = error.localizedDescription }
             do { items[index].debugPageNotNeeded = try DemandDebugPagePolicy.read(block) }
             catch { items[index].debugPageReadError = error.localizedDescription }
         }

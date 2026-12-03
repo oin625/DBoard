@@ -35,7 +35,7 @@ final class DemandCardInteractionTests: XCTestCase {
             click(window: window, point: NSPoint(x: x, y: 478))
             XCTAssertFalse(vm.expandedIDs.contains(item.id), "Header click at x=\(x) did not collapse")
         }
-        click(window: window, point: NSPoint(x: 472, y: 453))
+        click(window: window, point: NSPoint(x: 472, y: 427))
         XCTAssertNotNil(window.attachedSheet, "Prompt button should open its editor")
         XCTAssertFalse(vm.expandedIDs.contains(item.id), "Prompt button must not toggle expansion")
         XCTAssertEqual(vm.editingFormCount, 1)

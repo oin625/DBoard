@@ -12,11 +12,15 @@
 
 ## 开发核验与调试页
 
-先看 `item.debug_page_not_needed`：为 true 时，用户已手动选择无需调试页，不创建、更新或删除页面，也不自行撤销；最新选择覆盖旧咒言和旧复制指令的建页要求。它只免除页面，后端核验、接口测试和人工联调仍按需进行；通过 `development-complete` 和普通概括／明细记录验证，不回写页面就绪或页面试调阶段。追加变更不会自动撤销选择，已有页面和结果留作参考，用户撤销后再接续页面任务。
+先看 `item.debug_page_not_needed`。为 true 时，保留用户选择和已有页面，按需核验后端及接口。用 `development-complete` 记录开发核验，`debug-testing` 记录开始试调，`ai-checks-complete` 记录适用的独立核验和待人工联调事项。用户撤销设置后再接续页面验证。
 
-`context --task debug-page` 是用户明确发起的 audi 调试页面任务。读取返回的 `debug_instructions`（来自 [调试页规则](debug-page.md)），核验后端开发后在 audi `/test-console` 增加模块入口，并复用 `DebugLogChain` 展示本次请求的服务日志、关键步骤与异常（接入方式见调试页规则）；开发完成后仍需接续这项页面任务。AI只先调能独立验证的部分，最终内部／外部联调测试由用户协调进行。页面及AI可调部分已完成，剩余需人工联调时，交接后直接反馈，不重复建设或反复尝试外部条件。
+普通需求咒言的 `context` 默认接续开发和调试测试。读取返回的 `debug_instructions`（来自 [调试页规则](debug-page.md)），核验开发后继续尚未完成的调试页和试调。配套页面及 `/test-console` 模块入口纳入同一需求的开发交付，记录 audi 仓库、分支、改动及验证结果；复用 `DebugLogChain` 展示本次请求的服务日志、关键步骤与异常。AI先调能独立验证的部分，最终内部／外部联调测试由用户协调进行。页面及AI可调部分已完成且剩余需人工联调时，交接后直接反馈。既有 `context --task debug-page` 仍可使用。
 
-通过 `report --stage` 记录 `developing`、`development-complete`、`debug-page-ready` 或 `testing-passed`；正向核验结果须有一句话概括和必要的实际依据明细。普通开发任务确认实现完整时也可记录 `development-complete`，不因此自动创建调试页。页面用 `--debug-page` 回写实际路由，确认可访问后可补 `--debug-url`。`testing-passed` 仅表示AI能独立验证的部分通过，必须记录已测、未测和待人工联调事项，不能表示整体联调完成。这些是执行结论，独立于用户完成、验收和归档；需求变更后旧结论需重新核验。代码后来改变或发现失败时主动回退可靠阶段。
+`report --stage` 记录开发和试调的实际进展。先报 `development-complete`，开始试调时用 `debug-testing`。页面就绪报 `debug-page-ready`，第一次写入实际 `--debug-page`，确认可访问后可补 `--debug-url`。独立试调和交接完成报 `testing-passed`，卡片自动进入「联调中」。明细写清已测结果、未测原因和待人工联调项。每个正向阶段须提供概括和证据。用户在 D板点「联调通过」进入待验收，再点「确认验收」完成需求。
+
+普通咒言会带出未解决的联调问题及截图或 traceId。按复现方式、预期和实际定位，确认要改代码时报 `developing`。修复和独立试调完毕后回到「联调中」，由用户确认问题复测结果。
+
+「变更待核验」时，按最新要求用 `report --change-impact implementation|tests|none|acceptance` 单独记录影响和依据。若用户已确认最新范围正在人工联调，卡片显示「联调中」，旧 AI 验证仍按需求范围和代码版本单独核对。用户可在联调实际通过后推进到待验收。`implementation` 回开发中，`tests` 回调试测试中，完成受影响场景并交接后回到联调中。`none` 复用仍有效的原阶段和结论。`acceptance` 仅用于原阶段待验收且只影响验收材料的情况，核验后恢复待验收。需要保留或重新确认代码核验的分类，反馈时传 `--expect-code`。保持原页面路由，追加本轮验证记录。
 
 每个正向阶段都绑定已记录开发仓库的分支、提交和未提交内容（含未跟踪文件）。先分别回写本需求实际修改的仓库，再核验；页面任务也须记录 audi。核验结束后 `show` 取最新 `item.code_revision`，在正向 `report --stage` 中传 `--expect-code '<code_revision>'`；无提交、仓库不可读或代码在反馈前又变化时，不写通过。提交代码也会改变版本，提交后再读版本并确认验证仍适用。`execution_needs_review` 为 true 时看 `execution_review_reason`：旧结论未绑定、需求或代码改变都只作历史参考；先记录 `developing` 或重新核验受影响的实现、页面及测试后更新可靠阶段，不能只凭旧通过结论结束，也不能未验证就重绑版本。普通进度反馈不会刷新代码核验。没有实际新任务时只核对并反馈失效原因，不自行扩大开发范围。
 

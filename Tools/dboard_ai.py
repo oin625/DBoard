@@ -301,7 +301,85 @@ def chat_sources(links):
 
 
 EXECUTION_PREFIX = "<!-- dboard-execution:v1:"
-STAGES = ("developing", "development-complete", "debug-page-ready", "testing-passed")
+STAGES = ("developing", "development-complete", "debug-testing", "debug-page-ready", "testing-passed", "ai-checks-complete")
+WORKFLOW_PREFIX = "<!-- dboard-workflow:v1:"
+CHANGE_IMPACTS = ("implementation", "tests", "none", "acceptance")
+
+
+def workflow_state(block):
+    records = [line for line in block if line.startswith(WORKFLOW_PREFIX)]
+    if not records:
+        return None
+    try:
+        if len(records) != 1 or not records[0].endswith(META_SUFFIX):
+            raise ValueError()
+        data = json.loads(base64.b64decode(records[0][len(WORKFLOW_PREFIX):-len(META_SUFFIX)], validate=True))
+        if (not re.fullmatch(r"[0-9a-f]{64}", data["scopeHash"])
+                or data.get("humanPhase") not in (None, "联调中", "待验收")
+                or any(not re.fullmatch(r"[0-9a-f]{64}", data[key]) for key in ("manualIntegrationScope", "manualAcceptanceCode") if key in data)
+                or type(data["returnToIntegration"]) is not bool or not isinstance(data["issues"], list)):
+            raise ValueError()
+        ids = set()
+        for issue in data["issues"]:
+            issue_id = uuid.UUID(issue["id"])
+            if (issue_id in ids or type(issue["resolved"]) is not bool or not isinstance(issue["evidence"], str)
+                    or not all(isinstance(issue[key], str) and issue[key].strip() for key in ("reproduction", "expected", "actual"))):
+                raise ValueError()
+            ids.add(issue_id)
+        return data
+    except (AttributeError, ValueError, KeyError, TypeError):
+        raise CLIError("INVALID_WORKFLOW_DATA", "联调记录无法读取，未更新需求")
+
+
+def change_review_pending(execution, workflow, scope):
+    return bool((workflow and workflow["scopeHash"] != scope) or (execution and execution["scope_hash"] != scope))
+
+
+def demand_phase(item, workflow, scope):
+    if item["kind"] == "线上排查" or item["status"] not in ("进行中", "挂起"):
+        return None
+    execution = item["execution"]
+    if workflow and workflow.get("manualIntegrationScope") == scope:
+        if (item["code_revision"] and item["code_revision"] == workflow.get("manualAcceptanceCode")
+                and workflow.get("humanPhase") == "待验收"):
+            return "待验收"
+        return "联调中"
+    if change_review_pending(execution, workflow, scope):
+        return "变更待核验"
+    if not execution or item["execution_needs_review"] or execution["stage"] == "developing":
+        return "开发中"
+    if execution["stage"] == "development-complete":
+        return "开发完成"
+    if execution["stage"] in ("debug-testing", "debug-page-ready") or (
+            execution["stage"] == "ai-checks-complete" and not item["debug_page_not_needed"]):
+        return "调试测试中"
+    return (workflow or {}).get("humanPhase") or "联调中"
+
+
+def update_workflow(block, current, stage):
+    workflow = workflow_state(block)
+    if not workflow or current["kind"] == "线上排查":
+        return
+    manual_integration = workflow.get("manualIntegrationScope") == execution_scope(block)
+    if manual_integration and stage != "developing":
+        return
+    if stage == "developing":
+        workflow.pop("manualIntegrationScope", None)
+        workflow.pop("manualAcceptanceCode", None)
+    if stage == "developing" and workflow.get("humanPhase") == "联调中" and any(not issue["resolved"] for issue in workflow["issues"]):
+        workflow["returnToIntegration"] = True
+    if stage in ("testing-passed", "ai-checks-complete") and workflow["returnToIntegration"]:
+        workflow["humanPhase"] = "联调中"
+        workflow["returnToIntegration"] = False
+    elif stage not in ("testing-passed", "ai-checks-complete") or current["execution_needs_review"]:
+        workflow.pop("humanPhase", None)
+    store_workflow(block, workflow)
+
+
+def store_workflow(block, workflow):
+    block[:] = [line for line in block if not line.startswith(WORKFLOW_PREFIX)]
+    encoded = base64.b64encode(json.dumps(workflow, ensure_ascii=False).encode("utf-8")).decode("ascii")
+    block.insert(1, WORKFLOW_PREFIX + encoded + META_SUFFIX)
 
 
 def execution_scope(block):
@@ -372,16 +450,60 @@ def update_execution(block, current, args):
     stage = getattr(args, "stage", None)
     page = getattr(args, "debug_page", None)
     url = getattr(args, "debug_url", None)
-    if stage is None:
+    impact = getattr(args, "change_impact", None)
+    if stage is None and impact is None:
         return
-    if current.get("debug_page_not_needed") and stage in ("debug-page-ready", "testing-passed"):
-        raise CLIError("DEBUG_PAGE_NOT_NEEDED", "User opted out of debug pages; report backend verification and ordinary test progress instead")
     previous = current["execution"]
-    valid_previous = previous is not None and previous["scope_hash"] == execution_scope(block)
-    if stage == "debug-page-ready" and (not valid_previous or previous["stage"] == "developing"):
-        raise CLIError("DEVELOPMENT_NOT_VERIFIED", "First verify backend implementation against all requirements and report development-complete")
-    if stage == "testing-passed" and (not valid_previous or previous["stage"] not in ("debug-page-ready", "testing-passed")):
-        raise CLIError("DEBUG_PAGE_NOT_READY", "First report a verified debug-page-ready result for the current requirements")
+    scope = execution_scope(block)
+    valid_previous = previous is not None and previous["scope_hash"] == scope
+    workflow = workflow_state(block)
+    pending_change = change_review_pending(previous, workflow, scope)
+    tracked = current["kind"] != "线上排查"
+    if tracked and current["status"] == "挂起":
+        raise CLIError("DEMAND_SUSPENDED", "请先在 D板恢复需求，再更新开发和调试阶段")
+    if impact is not None:
+        if not tracked or not pending_change:
+            raise CLIError("NO_PENDING_CHANGE", "只有待核验的需求变更可以记录影响范围")
+        workflow = workflow or {"issues": [], "returnToIntegration": False}
+        workflow["scopeHash"] = scope
+        if impact in ("implementation", "tests"):
+            workflow.pop("humanPhase", None)
+            workflow.pop("manualIntegrationScope", None)
+            workflow.pop("manualAcceptanceCode", None)
+            workflow["returnToIntegration"] = False
+        stage = {"implementation": "developing", "tests": "debug-testing"}.get(impact)
+        if stage is None and previous:
+            stage = previous["stage"]
+        if impact == "acceptance" and (workflow.get("humanPhase") != "待验收" or (
+                workflow.get("manualAcceptanceCode") and workflow["manualAcceptanceCode"] != current["code_revision"])):
+            raise CLIError("ACCEPTANCE_NOT_PENDING", "仅待验收阶段可记录只影响验收材料的变更")
+        if impact == "tests" and (not previous or previous["stage"] == "developing"):
+            raise CLIError("DEVELOPMENT_NOT_VERIFIED", "请先核验实现，或按影响实现处理")
+        if impact in ("none", "acceptance") and workflow.get("manualIntegrationScope"):
+            workflow["manualIntegrationScope"] = scope
+        store_workflow(block, workflow)
+        if stage is None:
+            return
+    elif tracked and pending_change:
+        if stage != "developing":
+            raise CLIError("CHANGE_REVIEW_REQUIRED", "先用 --change-impact 记录变更影响，再继续核验")
+        # Old clients can explicitly restart development after a change.
+        if workflow:
+            workflow.update(scopeHash=scope, returnToIntegration=False)
+            if workflow.get("manualIntegrationScope") != scope:
+                workflow.pop("humanPhase", None)
+            store_workflow(block, workflow)
+    if impact in (None, "implementation", "tests"):
+        if current["debug_page_not_needed"] and stage in ("debug-page-ready", "testing-passed"):
+            raise CLIError("DEBUG_PAGE_NOT_NEEDED", "用户已选无需调试页，接口核验后记录 ai-checks-complete")
+        if stage == "ai-checks-complete" and not current["debug_page_not_needed"]:
+            raise CLIError("DEBUG_PAGE_REQUIRED", "请验证已有调试页或先记录实际调试页")
+        if impact != "tests" and stage in ("debug-testing", "debug-page-ready") and (not valid_previous or previous["stage"] == "developing"):
+            raise CLIError("DEVELOPMENT_NOT_VERIFIED", "先对当前需求核验并记录 development-complete")
+        required = {"testing-passed": ("debug-page-ready", "testing-passed"),
+                    "ai-checks-complete": ("development-complete", "debug-testing", "debug-page-ready", "testing-passed", "ai-checks-complete")}
+        if stage in required and (not valid_previous or previous["stage"] not in required[stage]):
+            raise CLIError("DEBUG_PAGE_NOT_READY", "先记录当前需求的开发核验及适用的调试页结果")
     old_page = previous.get("debug_page") if previous else None
     old_url = previous.get("debug_url") if previous else None
     page = page if page is not None else old_page
@@ -400,11 +522,25 @@ def update_execution(block, current, args):
             raise CLIError("CODE_NOT_VERIFIABLE", str(error) + "; record all actual development repositories before verification")
         if getattr(args, "expect_code", None) != dboard_code.revision(code):
             raise CLIError("CODE_REVISION_CONFLICT", "Code changed or --expect-code is missing; verify the current code, then use code_revision from show")
-    record = {"stage": stage, "scope_hash": execution_scope(block), "debug_page": page, "debug_url": url,
+        if impact in ("none", "acceptance") and dboard_code.review(previous.get("code"), current["repositories"], code)["needs_review"]:
+            raise CLIError("CODE_REVISION_CONFLICT", "原代码结论已失效；核验受影响的实现或测试后再继续")
+    same_verified_code = (stage != "developing" and valid_previous and previous.get("code") is not None
+                          and not dboard_code.review(previous["code"], current["repositories"], code)["needs_review"])
+    if impact is None and stage in ("testing-passed", "ai-checks-complete") and not same_verified_code:
+        raise CLIError("CODE_REVISION_CONFLICT", "代码版本已变化；请先重新核验当前实现及适用的调试页，再写入试调结果")
+    if impact is None and same_verified_code and page == old_page and url == old_url:
+        # A repeated development/page observation must not discard an already valid handoff.
+        if stage == "development-complete" and previous["stage"] in ("debug-testing", "debug-page-ready", "testing-passed", "ai-checks-complete"):
+            return
+        if stage == "debug-page-ready" and previous["stage"] == "testing-passed":
+            return
+    record = {"stage": stage, "scope_hash": scope, "debug_page": page, "debug_url": url,
               "code": code, "updated_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}
     block[:] = [line for line in block if not line.startswith(EXECUTION_PREFIX)]
     encoded = base64.b64encode(json.dumps(record, ensure_ascii=False, sort_keys=True).encode("utf-8")).decode("ascii")
     block.insert(1, EXECUTION_PREFIX + encoded + META_SUFFIX)
+    if impact is None:
+        update_workflow(block, dict(current, execution_needs_review=not same_verified_code), stage)
 
 
 def debug_page_not_needed(block):
@@ -713,7 +849,16 @@ def describe(block, item_id, cache, start):
     item["technical_plan_state"] = dboard_plan.readiness(item["technical_plan"], item, execution_scope(block))
     item["execution_needs_review"] = review["needs_review"]
     item["execution_review_reason"] = review["reason"]
+    workflow = workflow_state(block)
+    scope = execution_scope(block)
+    item["detail_status"] = demand_phase(item, workflow, scope)
+    item["change_review_pending"] = change_review_pending(execution, workflow, scope)
+    item["manual_integration"] = bool(workflow and workflow.get("manualIntegrationScope") == scope)
+    item["integration_issues"] = (workflow or {}).get("issues", [])
     image_text = [prompt] + [change["intent"] for change in item["changes"]]
+    for issue in item["integration_issues"]:
+        if not issue["resolved"]:
+            image_text.extend(issue[key] for key in ("reproduction", "expected", "actual", "evidence"))
     image_text.append(item["description"])
     image_text.extend(entry.get("evidence", "") for entry in item["release_checklist"]["items"])
     if item["version"]:
@@ -788,12 +933,28 @@ def full_task_context(block, item, cache, change_id=None, task="continue"):
     if task in ("debug-page", "code-review", "technical-plan") and change_id:
         raise CLIError("INVALID_ARGUMENT", "Whole-demand tasks cover all changes; omit --change")
     raw = fields(block)
+    continue_to_debug = task == "continue" and item["kind"] != "线上排查" and item["status"] not in ("已完成", "挂起")
     text = ["## 接续任务",
             "请接手这张需求，先阅读原咒言、最新进度和追加变更，核对已有代码、仓库、分支和未提交改动；仅继续本次需求中明确、尚未完成的事项。",
             "追加变更与原咒言冲突时，以后续变更为准；结合最新进度和实际代码确认处理情况，不重做已完成的原需求或变更。",
             "先按下方规则核对本需求的上线前事项；完成必要的清单补充后，若没有可继续执行的待做事项，直接向用户反馈现状及待验收、阻塞等情况，不改代码、不自行扩展需求；现状未变且无新进展时，不向 D板追加重复记录。",
             "用户在复制指令后补充的联调报错属于本轮待排查事项；历史开发完成或等待人工联调不表示本轮无事可做。结合最新记录与实际证据定位、按需修复，保留已有实现和调试页；仅有空的填写区时不产生新任务。",
             "以下是本次读取时的 D板记录；未记录的现状先查代码和实际执行结果，不要猜测。"]
+    if continue_to_debug:
+        phase = item["detail_status"]
+        if item["status"] == "进行中" and item["change_review_pending"]:
+            text.insert(1, "本轮须核对待核验变更：读取最新变更、当前代码及适用验证证据。已有实现或发布记录时核对实际结果，复用已完成工作。用 report --change-impact implementation|tests|none|acceptance 写回真实影响和依据，并检查返回的 item.change_review_pending 是否已消除。证据不足时说明缺口并保留待核验。详细规则见返回的反馈技能。")
+        if phase:
+            text.append("当前状态：" + item["status"] + " · " + phase)
+        if phase in ("联调中", "待验收"):
+            if item["manual_integration"]:
+                text.append("用户已确认当前需求范围进入人工联调。保留原页面和记录，按最新范围接续核验与已交接的问题。先区分人工阶段与 AI 试调记录，旧结论仍按范围和代码版本核对。")
+            else:
+                text.append("当前范围的 AI 试调已交接。复用已有 audi 页面和有效验证结果。只接续新记录的问题或明确的待做事项。联调通过和确认验收由用户操作。")
+        else:
+            text.append("开发核验完成后，直接续做尚未完成的调试测试，无需另取咒言。按 debug_instructions 在 audi 创建或更新配套调试页，完成可独立执行的试调；已有页面和有效结论可复用。将调试页所在 audi 仓库、开发分支、实际变更和验证结果纳入本需求开发交付。用户已标记无需调试页时，仅做适用的接口核验。")
+    if item["status"] == "挂起" and task in ("continue", "debug-page"):
+        text.append("需求已挂起。等待用户恢复后按原阶段接续。")
     if task == "debug-page" and item["debug_page_not_needed"]:
         text = ["## 调试核验任务（无需调试页）",
                 "用户已在D板手动标记无需调试页，以最新选择为准；即使复制指令或旧咒言曾要求建页，本轮也不创建或更新调试页，不自行撤销设置，不删除已有页面。",
@@ -906,7 +1067,7 @@ def full_task_context(block, item, cache, change_id=None, task="continue"):
     if item["debug_page_not_needed"]:
         text.append("用户调试页设置：无需调试页，不创建或更新页面，也不自行撤销；仅免除建页，接口验证与人工联调仍按需进行。已有页面记录仅供参考。")
     if item["execution"]:
-        if item["execution"]["stage"] == "testing-passed":
+        if item["execution"]["stage"] in ("testing-passed", "ai-checks-complete"):
             text.append("该阶段仅表示AI可独立试调的部分通过；最终内部／外部联调与验收仍由用户进行，详情以已测、未测和待人工联调记录为准。")
         if item["execution"].get("debug_page"):
             text.append("已记录调试模块：" + item["execution"]["debug_page"])
@@ -938,6 +1099,13 @@ def full_task_context(block, item, cache, change_id=None, task="continue"):
         text.extend(["## 本次追加变更 " + change_id,
                      "本轮在已有实现和当前分支上核对以下变更是否已处理，仅继续尚未完成的部分。原咒言用于理解背景；相关测试与验收的状态以最新进度和实际结果为准。",
                      change["intent"], "每轮写回进度时带上 [" + change_id + "]，明确本次变更的已做、待做和验证结果。"])
+    open_issues = [issue for issue in item["integration_issues"] if not issue["resolved"]]
+    if open_issues:
+        text.extend(["## 未解决的联调问题", "按实际证据核对复现。确认需要改代码时报告 --stage developing，修复及独立验证完成后交回联调中，由用户确认复测。业务要求变化时走追加变更。"])
+        for issue in open_issues:
+            text.extend(["### " + issue["id"], "复现方式：" + issue["reproduction"],
+                         "预期结果：" + issue["expected"], "实际结果：" + issue["actual"],
+                         "截图或 traceId：" + (issue["evidence"] or "未填写")])
     images = image_references("\n".join(text))
     if images:
         text.extend(["## 需求图片",
@@ -962,18 +1130,22 @@ def full_task_context(block, item, cache, change_id=None, task="continue"):
             text.append("该需求已归档。CR结果单独保存在本机归档审查记录，不改归档快照、状态及旧版本关联；不上传归档快照。")
     skill = resource_path("skills/dboard-feedback/SKILL.md")
     debug = None
-    if task == "debug-page":
-        if item["debug_page_not_needed"]:
+    if task == "debug-page" or continue_to_debug:
+        if item["status"] in ("挂起", "已完成"):
+            debug = "当前需求仅供核对记录，恢复处理后再接续未完成的调试测试。"
+        elif item["debug_page_not_needed"]:
             debug = ("用户已标记无需调试页，这是当前页面范围设置，只有用户撤销才恢复。"
                      "不创建或更新页面、不删除已有页面，也不回写debug-page-ready/testing-passed。"
-                     "核验后端实现并按需执行可独立完成的接口验证，使用development-complete与普通summary/details记录结果；"
-                     "写清已测、未测和待人工联调，最终内部／外部联调与验收由用户进行。")
+                     "若有尚未完成的独立核验，用 development-complete 核验实现，按需用 debug-testing 开始接口验证，"
+                     "用 ai-checks-complete 记录已测、未测和待人工联调。已有有效交接时沿用原记录。")
+        elif item["detail_status"] in ("联调中", "待验收"):
+            debug = "复用已有页面。只有本轮确认需要修复或受变更影响时，才更新原页面并复测。"
         else:
             debug = resource_path("skills/dboard-feedback/references/debug-page.md").read_text(encoding="utf-8")
     review = resource_path("skills/dboard-feedback/references/code-review.md").read_text(encoding="utf-8") if task == "code-review" else None
     plan_instructions = resource_path("skills/dboard-feedback/references/technical-plan.md").read_text(encoding="utf-8") if task == "technical-plan" else None
     return {"success": True, "task": task, "debug_instructions": debug, "review_instructions": review, "plan_instructions": plan_instructions,
-            "item": {key: item[key] for key in ("id", "title", "status", "revision", "location", "chat_links", "execution", "execution_needs_review", "execution_review_reason", "code_revision", "current_code", "debug_page_not_needed", "release_checklist", "environment_repositories", "technical_plan_state")},
+            "item": {key: item[key] for key in ("id", "title", "status", "detail_status", "change_review_pending", "manual_integration", "integration_issues", "revision", "location", "chat_links", "execution", "execution_needs_review", "execution_review_reason", "code_revision", "current_code", "debug_page_not_needed", "release_checklist", "environment_repositories", "technical_plan_state")},
             "chat_sources": sources,
             "change_id": change_id, "context": "\n".join(text), "images": images,
             "cli": cli, "feedback_skill_path": str(skill),
@@ -1293,7 +1465,7 @@ def report(cache, args):
     review_result = getattr(args, "review_result", None)
     release = release_request(args)
     if is_review:
-        forbidden = ("repo", "repo_role", "branch", "replace_repo", "overview", "stage", "debug_page", "debug_url",
+        forbidden = ("repo", "repo_role", "branch", "replace_repo", "overview", "stage", "debug_page", "debug_url", "change_impact",
                      "experience_decision", "experience_reason", "experience_file")
         if release is not None or any(getattr(args, key, None) is not None for key in forbidden):
             raise CLIError("REVIEW_READ_ONLY", "CR只能记录审查结论和交接摘要，不能修改仓库、清单、阶段或经验")
@@ -1310,8 +1482,11 @@ def report(cache, args):
     page = getattr(args, "debug_page", None)
     url = getattr(args, "debug_url", None)
     expect_code = getattr(args, "expect_code", None)
+    impact = getattr(args, "change_impact", None)
+    if impact is not None and (stage is not None or not args.progress or not (args.details or "").strip()):
+        raise CLIError("INVALID_ARGUMENT", "--change-impact 单独使用，并传 --summary 和 --details 记录影响及依据")
     if expect_code is not None:
-        if (not is_review and stage in (None, "developing")) or not re.fullmatch(r"[0-9a-f]{64}", expect_code):
+        if (not is_review and stage in (None, "developing") and impact not in ("tests", "none", "acceptance")) or not re.fullmatch(r"[0-9a-f]{64}", expect_code):
             raise CLIError("INVALID_ARGUMENT", "--expect-code requires a positive milestone and the code_revision from show")
     if stage is not None:
         if stage not in STAGES or args.progress is None:
@@ -1370,7 +1545,9 @@ def report(cache, args):
     if replace_path is not None:
         request["replace_repo"] = replace_path
     if stage is not None:
-        request.update(stage=stage, debug_page=page, debug_url=url, expect_code=getattr(args, "expect_code", None))
+        request.update(stage=stage, debug_page=page, debug_url=url, expect_code=expect_code)
+    if impact is not None:
+        request.update(change_impact=impact, expect_code=expect_code)
     if overview is not None:
         request["overview"] = overview.strip()
     if args.details is not None:
@@ -1656,7 +1833,7 @@ def main(argv=None):
     show.add_argument("--full", action="store_true", help="Explicitly include complete history and details")
     inspect = sub.add_parser("inspect", help="Read one authoritative source without loading unrelated history")
     inspect.add_argument("id")
-    inspect.add_argument("--section", required=True, choices=("spell", "changes", "release", "code", "handoff", "background", "images", "incident", "plan"))
+    inspect.add_argument("--section", required=True, choices=("spell", "changes", "release", "code", "handoff", "background", "images", "incident", "plan", "artifacts"))
     history = sub.add_parser("history", help="Read preserved history on demand")
     history.add_argument("id")
     history.add_argument("--from-record", type=int, default=1)
@@ -1687,7 +1864,8 @@ def main(argv=None):
     update.add_argument("--handoff-file", help="UTF-8 JSON: based_on_records, sections and references")
     update.add_argument("--compression-decision", choices=("compact", "skip"), help="Required each report after checking context")
     update.add_argument("--compression-reason", help="Actual decision explanation within 500 characters")
-    update.add_argument("--stage", choices=STAGES, help="AI verification milestone; testing-passed covers AI-accessible checks only, human integration remains pending")
+    update.add_argument("--stage", choices=STAGES, help="AI verification milestone; human integration and acceptance stay in DBoard")
+    update.add_argument("--change-impact", choices=CHANGE_IMPACTS, help="Classify a pending requirements change; include evidence in --details")
     update.add_argument("--expect-code", help="code_revision from show after verification; required for every positive --stage, binds commits and working-tree changes")
     update.add_argument("--debug-page", help="Actual audi module route registered at /test-console")
     update.add_argument("--debug-url", help="Optional confirmed HTTP(S) access URL; omit if not deployed")

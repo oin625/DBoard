@@ -14,9 +14,12 @@ enum DboardAITaskContext {
                 "\n按需读取原咒言、追加变更、进度和验证记录。归档内容仅供查阅。" + privacyInstruction
         }
         if let changeID { command += " --change " + quote(changeID) }
+        let debugContinuation = !item.isIncident && item.status != .completed && item.status != .suspended
+            ? "\n读取当前明细状态和未解决的联调问题。开发核验后接续调试测试，复用已有 audi 页面。配套页面和验证记录纳入本需求开发交付。已选择无需调试页时，按返回规则核验接口。"
+            : ""
         let instruction = (item.isIncident ? "请接手 D板线上排查 " : "请接手 D板需求 ") + item.id + "「" + item.displayTitle + "」，通过本机命令工具执行：\n" +
-            command + "\n请阅读原咒言、最新进度和追加变更，冲突以后续变更为准；仅继续未完成事项，无事可做则直接反馈，不重复开发或自行扩展。每次检查返回的压缩判断并遵循反馈规则；每轮结束前，有新进展时更新摘要和修改记录，先一句话概括，再按需写明细。" + privacyInstruction
-        guard changeID == nil, item.status != .completed, AudiLocalTarget.canLaunch(item) else { return instruction }
+            command + "\n请阅读原咒言、最新进度和追加变更，冲突以后续变更为准；仅继续未完成事项，无事可做则直接反馈，不重复开发或自行扩展。每次检查返回的压缩判断并遵循反馈规则；每轮结束前，有新进展时更新摘要和修改记录，先一句话概括，再按需写明细。" + debugContinuation + privacyInstruction
+        guard changeID == nil, item.status != .completed, item.status != .suspended, AudiLocalTarget.canLaunch(item) else { return instruction }
         return instruction + "\n\n下方如有补充，作为本轮联调排查任务：结合最新现状定位原因，确认后修复并验证，保留已有实现和调试页；记录结论、验证结果及待人工联调事项。留空则按现状判断，不自行找问题或重复开发。\n可直接在最下面粘贴报错、请求和响应；环境、时间、traceId 有就带上。\n\n## 本次联调问题\n"
     }
 

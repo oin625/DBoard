@@ -1,0 +1,44 @@
+flowchart TB
+  subgraph MAIN[主状态 · 看板归类]
+    direction LR
+    Todo[待开始] -->|开始| Active[进行中]
+    Active -->|用户确认验收| Done[已完成]
+    Active -->|暂停| Paused[挂起]
+    Paused -. 恢复原阶段 .-> Active
+    Done -. 恢复处理并核验 .-> Active
+  end
+
+  subgraph DETAIL[主状态为「进行中」时，卡片同时显示以下一个明细状态]
+    direction LR
+    Dev[开发中] --> Built[开发完成]
+    Built -->|普通咒言接续| Test[调试测试中]
+    Test -->|AI 试调完成并交接| Joint[联调中]
+    Joint -->|联调通过| Accept[待验收]
+    Joint -->|追加需求| Review[变更待核验]
+    Accept --> Review
+    Review -->|影响实现| Dev
+    Review -->|只改测试| Test
+    Review -. 同步实际联调进度 .-> Joint
+    Test -. 实现有缺漏 .-> Dev
+    Joint -. 联调发现问题 .-> Dev
+  end
+
+  subgraph RULES[状态怎么显示]
+    direction LR
+    Example["卡片示例<br/>进行中 · 联调中"]
+    Change["追加变更<br/>受影响阶段重新核验"]
+    Opt["无需调试页<br/>按需核验接口"]
+    Example ~~~ Change ~~~ Opt
+  end
+
+  MAIN ~~~ DETAIL ~~~ RULES
+  classDef main fill:#dbeafe,stroke:#3b67a3,color:#183653;
+  classDef phase fill:#e0f2fe,stroke:#4a7d91,color:#183653;
+  classDef handoff fill:#fef3c7,stroke:#a6711b,color:#603b12;
+  classDef finish fill:#dcfce7,stroke:#4c8b65,color:#173f2b;
+  classDef note fill:#f8fafc,stroke:#94a3b8,color:#334155;
+  class Todo,Active,Paused main;
+  class Dev,Built,Test phase;
+  class Joint,Accept,Review handoff;
+  class Done finish;
+  class Opt,Change,Example note;

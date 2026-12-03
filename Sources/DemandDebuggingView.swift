@@ -12,8 +12,8 @@ struct DemandDebuggingView: View {
         if item.executionReadError != nil || item.executionNeedsReview { return "exclamationmark.circle" }
         if item.debugPageNotNeeded { return "minus.circle" }
         switch item.execution?.stage {
-        case .testingPassed: return "checkmark.circle"
-        case .debugPageReady: return "slider.horizontal.3"
+        case .testingPassed, .checksComplete: return "checkmark.circle"
+        case .debugPageReady, .debugTesting: return "slider.horizontal.3"
         case .developmentComplete: return "checkmark.seal"
         default: return "hammer"
         }
@@ -37,26 +37,12 @@ struct DemandDebuggingView: View {
                         .frame(minHeight: 28)
                         .disabled(item.status == .completed || item.debugPageReadError != nil)
                         .accessibilityIdentifier("demand-debug-skip-" + item.id).demandKeyboardID("demand-debug-skip-" + item.id)
-                    Button { vm.copyDebugTask(item.id) } label: {
-                        Label("复制调试咒言", systemImage: "wand.and.stars")
-                    }
-                    .controlSize(.small)
-                    .disabled(item.status == .completed || item.executionReadError != nil || item.debugPageReadError != nil)
-                    .accessibilityIdentifier("demand-debug-copy-" + item.id).demandKeyboardID("demand-debug-copy-" + item.id)
                 }
             }
-            HStack(spacing: 8) {
-                Label(item.executionLabel, systemImage: symbol)
-                    .dboardFont(size: 11)
-                    .foregroundStyle(item.debugPageReadError != nil || item.executionNeedsReview || item.executionReadError != nil ? Color.orange : Color.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                if item.execution != nil {
-                    Button { vm.refreshCodeReviews() } label: { Image(systemName: "arrow.clockwise") }
-                        .demandButtonStyle(.plain).dboardFont(size: 11).foregroundStyle(.secondary)
-                        .accessibilityLabel("刷新代码核验")
-                }
-            }
+            Label(item.executionLabel, systemImage: symbol)
+                .dboardFont(size: 11)
+                .foregroundStyle(item.debugPageReadError != nil || item.executionNeedsReview || item.executionReadError != nil ? Color.orange : Color.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             if !item.debugPageNotNeeded, let execution = item.execution, let page = execution.debugPage {
                 HStack(spacing: 8) {
                     Text("audi · " + page).dboardFont(size: 11).foregroundStyle(.secondary)

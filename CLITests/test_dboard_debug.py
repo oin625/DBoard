@@ -48,9 +48,35 @@ class DebugTaskTests(unittest.TestCase):
         self.assertIn("开发完成，待验收", latest["context"])
         ordinary = self.call("context", "D014")
         self.assertIn("不改代码、不自行扩展需求", ordinary["context"])
-        self.assertIsNone(ordinary["debug_instructions"])
+        self.assertIn("/test-console", ordinary["debug_instructions"])
+        self.assertEqual(ordinary["item"]["detail_status"], "变更待核验")
+        self.assertIn("本轮须核对待核验变更", ordinary["context"])
+        self.assertIn("report --change-impact", ordinary["context"])
+        self.assertIn("追加变更核验", ordinary["feedback_instructions"])
+        compact = base.subprocess.check_output([base.sys.executable, str(base.CLI), "--cache", str(self.cache),
+                                              "context", "D014", "--change", "C001"], text=True)
+        self.assertIn("本轮须核对待核验变更", json.loads(compact)["context"])
+        self.assertNotIn("本轮须核对待核验变更", self.call("context", "D014", "--task", "code-review")["context"])
         self.assertEqual(self.call("context", "D014", "--task", "debug-page", "--change", "C001", success=False)["error"]["code"],
                          "INVALID_ARGUMENT")
+
+        lines, newline, start, end = module.read_task(self.cache, "D014")
+        block = lines[start:end]
+        module.store_workflow(block, {"scopeHash": self.show()["execution"]["scope_hash"],
+            "humanPhase": "联调中", "manualIntegrationScope": module.execution_scope(block),
+            "returnToIntegration": False, "issues": []})
+        lines[start:end] = block
+        self.cache.write_text(newline.join(lines))
+        self.call(*self.args(self.show(), "--summary", "[C001] 已推送并发布预发。"))
+        manual = self.call("context", "D014")
+        self.assertEqual(manual["item"]["detail_status"], "联调中")
+        self.assertTrue(manual["item"]["change_review_pending"])
+        self.assertIn("本轮须核对待核验变更", manual["context"])
+        saved = self.call(*self.args(self.show(), "--change-impact", "implementation",
+            "--summary", "[C001] 已核对实现影响。", "--details", "对照锁券失败处理和预发验证记录确认实现受影响。"))
+        self.assertTrue(saved["local_saved"])
+        self.assertFalse(saved["item"]["change_review_pending"])
+        self.assertNotIn("本轮须核对待核验变更", self.call("context", "D014")["context"])
 
     def test_fault_handoff_and_feedback_preserve_page_and_user_state(self):
         self.milestone("development-complete")

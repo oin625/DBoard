@@ -1002,10 +1002,15 @@ struct ItemCardView: View {
                     DemandWorktreesSection(item: item)
                     DemandArtifactsButton(item: item)
                     if !item.isIncident || item.execution != nil { DemandDebuggingView(item: item) }
+                    if !item.isIncident { DemandIntegrationControls(item: item) }
                     actionBar
                 }
         }
         .contentShape(Rectangle())
+    }
+
+    private var canRequestAcceptance: Bool {
+        item.canAcceptDemand || vm.archiveJournal.entries[item.id].map { $0.state != .removed } == true
     }
 
     private var actionBar: some View {
@@ -1014,8 +1019,8 @@ struct ItemCardView: View {
             actionBtn("追加变更", "wand.and.stars") { vm.openDemandEditor(.changes, item: item) }
             if item.isIncident && item.status == .completed {
                 actionBtn("恢复排查", "arrow.uturn.backward") { vm.reopenIncident(item) }
-            } else {
-                actionBtn(vm.archivingIDs.contains(item.id) ? "正在完成…" : (item.isIncident ? "完结排查" : "完成"),
+            } else if canRequestAcceptance {
+                actionBtn(vm.archivingIDs.contains(item.id) ? "正在完成…" : (item.isIncident ? "完结排查" : "确认验收"),
                           "checkmark.circle") { vm.completeItem(item) }
                     .disabled(vm.archivingIDs.contains(item.id))
             }
@@ -1076,7 +1081,8 @@ struct ItemCardView: View {
                     Text(DemandReminder.singleLine(item.project)).dboardFont(size: 11)
                         .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
-                StatusPill(status: item.status, onTap: {}, onSelect: { vm.cycleToStatus(item.id, target: $0) })
+                StatusPill(status: item.status, onTap: {}, onSelect: { vm.cycleToStatus(item.id, target: $0) },
+                           detail: item.demandPhase?.rawValue, canComplete: canRequestAcceptance)
                     .fixedSize()
             }.frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 4) {
@@ -1207,7 +1213,7 @@ struct ItemCardView: View {
                         Text(s.label)
                         if item.status == s { Image(systemName: "checkmark") }
                     }
-                }
+                }.disabled(s == .completed && !canRequestAcceptance)
             }
         }
         Menu("调整优先级") {
@@ -1218,7 +1224,8 @@ struct ItemCardView: View {
             }
         }
         Divider()
-        Button("完成", systemImage: "checkmark.circle") { vm.completeItem(item) }
+        Button(item.isIncident ? "完成" : "确认验收", systemImage: "checkmark.circle") { vm.completeItem(item) }
+            .disabled(!canRequestAcceptance)
         Button(role: .destructive) { vm.deleteItem(item) } label: { Label("删除", systemImage: "trash") }
     }
 }
@@ -1228,6 +1235,8 @@ struct StatusPill: View {
     let status: ItemStatus
     let onTap: () -> Void
     var onSelect: ((ItemStatus) -> Void)? = nil
+    var detail: String? = nil
+    var canComplete = true
     var fg: Color {
         switch status {
         case .pending: return .secondary
@@ -1244,10 +1253,10 @@ struct StatusPill: View {
                 } label: {
                     if target == status { Label(target.label, systemImage: "checkmark") }
                     else { Text(target.label) }
-                }
+                }.disabled(target == .completed && !canComplete)
             }
         } label: {
-            Text(status.label).dboardFont(size: 11)
+            Text(detail.map { "\(status.label) · \($0)" } ?? status.label).dboardFont(size: 11)
                 .foregroundStyle(fg).padding(.horizontal, 8).padding(.vertical, 4)
                 .background(fg.opacity(0.08), in: Capsule())
         }

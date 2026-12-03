@@ -193,9 +193,9 @@ struct DemandMatrixCard: View {
                         .opacity(hovered ? 1 : 0.45)
                     Text(item.id).font(.system(size: 10, weight: .medium, design: .monospaced)).foregroundStyle(.secondary)
                     DemandKindBadge(item: item)
-                    Text(item.status.label).dboardFont(size: 10, weight: .medium)
+                    Text(item.demandStatusLabel).dboardFont(size: 10, weight: .medium)
                         .foregroundStyle(item.status == .inProgress ? Color.accentColor : Color.secondary)
-                        .lineLimit(1)
+                        .lineLimit(2)
                     Spacer(minLength: 0)
                 }.frame(minHeight: 36).modifier(interaction)
                 Button { vm.copyCurrentState(item.id) } label: {

@@ -198,10 +198,15 @@ enum DItemStore {
         guard !intent.trimmed.isEmpty else { return nil }
         var added: DemandChange?
         let saved = mutate(at: url) { lines in
-            guard CacheParser.parse(content: lines.joined(separator: "\n")).items.filter({ $0.id == id }).count == 1,
+            let matches = CacheParser.parse(content: lines.joined(separator: "\n")).items.filter { $0.id == id }
+            guard matches.count == 1, let item = matches.first,
                   let range = blockRange(lines, id: id) else { return false }
             var block = Array(lines[range])
             do {
+                if !item.isIncident, item.status == .inProgress || item.status == .suspended {
+                    let workflow = try DemandWorkflow.read(block) ?? DemandWorkflow(scopeHash: item.execution?.scopeHash ?? item.executionScope)
+                    try workflow.store(in: &block)
+                }
                 var changes = try DemandChanges.read(block)
                 let previous = changes.compactMap { Int($0.id.dropFirst()) }.max() ?? 0
                 guard previous < Int.max else { return false }
@@ -489,8 +494,9 @@ enum DItemStore {
         }
     }
 
-    static func blockText(id: String) -> [String]? {
-        guard let c = CacheFile.read() else { return nil }
+    static func blockText(id: String, at url: URL? = nil) -> [String]? {
+        let content = url.map { try? String(contentsOf: $0, encoding: .utf8) } ?? CacheFile.read()
+        guard let c = content else { return nil }
         let lines = c.components(separatedBy: "\n")
         guard let r = blockRange(lines, id: id) else { return nil }
         return Array(lines[r])
@@ -757,24 +763,27 @@ extension DBoardViewModel {
         if original.contains(where: { $0.hasPrefix("- **需求流**") }), fresh.reqFlow == nil {
             flash("正式需求关联无法读取，请重新关联后再完成"); return
         }
-        if let link = fresh.reqFlow {
-            archivingIDs.insert(fresh.id)
-            showFeedback("正在核对 \(link.no) 的正式验收状态…")
-            DispatchQueue.global(qos: .userInitiated).async {
-                let result = Result { try DemandCompletionGate.verifyAcceptance(link) }
-                DispatchQueue.main.async {
-                    self.archivingIDs.remove(fresh.id)
-                    do {
-                        try result.get()
-                        guard DItemStore.blockText(id: fresh.id) == original else {
-                            self.flash("核验期间需求已变化，请重新确认后完成"); return
-                        }
-                        self.completeValidatedItem(fresh, original: original)
-                    } catch { self.flash(error.localizedDescription) }
+        let entry = archiveJournal.entries[fresh.id]
+        let retryingArchive = entry?.original == original && entry?.state != .removed
+        archivingIDs.insert(fresh.id)
+        showFeedback(fresh.reqFlow.map { "正在核对 \($0.no) 的正式验收状态…" } ?? "正在核对联调记录和代码版本…")
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result {
+                if !retryingArchive, !DemandCodeReviews.checked(fresh).canAcceptDemand {
+                    throw DemandDeliveryError.message("请先完成联调，并进入「待验收」后确认验收")
                 }
+                if let link = fresh.reqFlow { try DemandCompletionGate.verifyAcceptance(link) }
             }
-        } else {
-            completeValidatedItem(fresh, original: original)
+            DispatchQueue.main.async {
+                self.archivingIDs.remove(fresh.id)
+                do {
+                    try result.get()
+                    guard DItemStore.blockText(id: fresh.id) == original else {
+                        self.flash("核验期间需求已变化，请重新确认后完成"); return
+                    }
+                    self.completeValidatedItem(fresh, original: original)
+                } catch { self.flash(error.localizedDescription) }
+            }
         }
     }
 
@@ -786,7 +795,7 @@ extension DBoardViewModel {
             return
         }
         let a = NSAlert()
-        a.messageText = "完成 \(item.id)「\(item.displayTitle)」？"
+        a.messageText = "确认验收 \(item.id)「\(item.displayTitle)」？"
         if existing?.state == .submitted {
             a.informativeText = "上次远端结果未确认。请先核对钉钉归档，避免重复追加；本地记录尚未移除。"
             a.addButton(withTitle: "已写入，仅完成本地移除")
@@ -800,7 +809,7 @@ extension DBoardViewModel {
             a.informativeText = existing?.state == .uploaded
                 ? "归档已确认写入，本次只重试本地移除，不会再次追加。"
                 : (item.reqFlow == nil ? "请确认联调与验收已结束。\n" : "已核实关联正式需求验收完成。\n") + "完成后可在「已完成」中查看完整记录，也可恢复继续处理或开启新版本。"
-            a.addButton(withTitle: existing?.state == .uploaded ? "完成本地移除" : "完成")
+            a.addButton(withTitle: existing?.state == .uploaded ? "完成本地移除" : "确认验收")
             a.addButton(withTitle: "取消")
             NSApp.activate(ignoringOtherApps: true)
             guard a.runModal() == .alertFirstButtonReturn else { return }
@@ -817,6 +826,9 @@ extension DBoardViewModel {
             flash("确认期间需求已变化，请刷新后重新完成"); return
         }
         if let entry = existing, entry.state == .uploaded { finishArchive(entry); return }
+        guard DemandCodeReviews.checked(item).canAcceptDemand else {
+            flash("确认期间联调结论已失效，请重新核验代码版本"); return
+        }
         guard DItemStore.archiveNodeID != nil else { flash("请先配置 DBOARD_ARCHIVE_NODE_ID，未执行归档"); return }
         var block = original
         for status in [ItemStatus.pending, .inProgress, .suspended] {

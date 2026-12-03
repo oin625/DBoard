@@ -6,15 +6,18 @@ struct DemandExecution: Codable, Equatable {
     enum Stage: String, Codable, CaseIterable {
         case developing
         case developmentComplete = "development-complete"
+        case debugTesting = "debug-testing"
         case debugPageReady = "debug-page-ready"
         case testingPassed = "testing-passed"
+        case checksComplete = "ai-checks-complete"
 
         var label: String {
             switch self {
-            case .developing: return "开发待补齐"
-            case .developmentComplete: return "开发已核验 · 待建调试页"
-            case .debugPageReady: return "调试页已就绪 · 待联调"
-            case .testingPassed: return "AI试调已完成 · 待人工联调"
+            case .developing: return "开发待核验"
+            case .developmentComplete: return "开发已核验"
+            case .debugTesting: return "正在验证可独立试调的场景"
+            case .debugPageReady: return "调试页已就绪"
+            case .testingPassed, .checksComplete: return "AI试调已完成"
             }
         }
     }

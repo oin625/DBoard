@@ -366,6 +366,7 @@ def inspect_result(item, section):
         "handoff": ("handoff", "handoff_notes"),
         "background": ("version",),
         "images": ("images",),
+        "artifacts": ("artifacts",),
         "incident": ("kind", "incident_closure", "experience_review"),
     }
     return {"success": True, "id": item["id"], "title": item["title"], "revision": item["revision"],
@@ -423,12 +424,16 @@ def attach_sources(result, item, cache):
         "当前清单概括与勾选见item.release_checklist；明细与证据按需读取：" + release_command + "。保留用户修改。")
     # Requirement images remain immediately available; completion proof is read with its checklist.
     from dboard_ai import image_references
-    active = image_references(item["prompt"] + "\n" + item["description"] + "\n" + "\n".join(change["intent"] for change in item["changes"]))
+    active_text = [item["prompt"], item["description"]] + [change["intent"] for change in item["changes"]]
+    for issue in item["integration_issues"]:
+        if not issue["resolved"]:
+            active_text.extend(issue[key] for key in ("reproduction", "expected", "actual", "evidence"))
+    active = image_references("\n".join(active_text))
     if item["images"] != active:
         image_start = result["context"].find("## 需求图片\n")
         image_end = result["context"].find("## D板任务与执行反馈", image_start)
         if image_start >= 0 and image_end > image_start:
-            image_lines = ["## 需求图片", "原咒言和追加变更中的本机图片须逐张打开；清单证据/历史附件按context_sources.images读取。"]
+            image_lines = ["## 需求图片", "原咒言、追加变更和未解决联调问题中的本机图片须逐张打开；清单证据/历史附件按context_sources.images读取。"]
             image_lines += ["- " + entry["label"] + "：" + entry["path"] +
                             ("" if entry["exists"] else "（图片文件缺失）") for entry in active]
             result["context"] = result["context"][:image_start] + "\n".join(image_lines) + "\n" + result["context"][image_end:]

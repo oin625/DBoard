@@ -18,7 +18,8 @@ struct DemandCodeReview: Codable, Equatable {
     let id: String
     let needsReview: Bool
     let reason: String?
-    enum CodingKeys: String, CodingKey { case id, needsReview = "needs_review", reason }
+    var codeRevision: String? = nil
+    enum CodingKeys: String, CodingKey { case id, needsReview = "needs_review", reason, codeRevision = "code_revision" }
 }
 
 enum DemandCodeReviews {
@@ -37,8 +38,12 @@ enum DemandCodeReviews {
             .appendingPathComponent("Tools/dboard_code.py")
     }
 
+    static func requiresCheck(_ item: DItem) -> Bool {
+        item.hasManualIntegration || (item.execution?.stage != .developing && item.execution?.code != nil)
+    }
+
     static func check(_ items: [DItem]) -> [DemandCodeReview] {
-        let candidates = items.filter { $0.execution?.stage != .developing && $0.execution?.code != nil }
+        let candidates = items.filter(requiresCheck)
         guard !candidates.isEmpty else { return [] }
         let requests = candidates.map { Request(id: $0.id, code: $0.execution?.code, repositories: $0.executionRepositories) }
         if let bytes = try? JSONEncoder().encode(requests) {
@@ -64,8 +69,7 @@ extension DBoardViewModel {
         let token = UUID()
         codeReviewRequest = token
         let snapshot = items.filter {
-            (id == nil || $0.id == id) && $0.execution?.code != nil &&
-                $0.execution?.stage != .developing && $0.status != .completed
+            (id == nil || $0.id == id) && DemandCodeReviews.requiresCheck($0) && $0.status != .completed
         }
         var pending = items
         var changed = false
@@ -88,6 +92,8 @@ extension DBoardViewModel {
                     guard let previous = snapshot.first(where: { $0.id == result.id }),
                           let index = updated.firstIndex(where: { $0.id == result.id }),
                           updated[index].execution == previous.execution,
+                          updated[index].workflow == previous.workflow,
+                          updated[index].executionScope == previous.executionScope,
                           updated[index].executionRepositories == previous.executionRepositories else { continue }
                     if updated[index].executionCodeReview != result {
                         updated[index].executionCodeReview = result

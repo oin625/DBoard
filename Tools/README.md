@@ -19,11 +19,11 @@
 
 每张需求可手动点「无需调试页」，随后可点「撤销无需调试页」恢复入口。选择仅存本机，`show/context` 返回 `item.debug_page_not_needed`；追加变更仍保留选择，已有页面与结果不删除。AI读取最新选择后跳过建页，后端核验、接口验证及人工联调仍按需进行；旧复制命令也会遵守最新选择。CLI不提供修改用户选择的命令。
 
-展开需求，点击「复制调试咒言」。短指令执行 `context D014 --task debug-page`，实时读取原咒言、全部变更、进度和专用规则。AI 先核验后端实现，再在 `/Users/zz/work/code/audi` 创建或完善模块，在 `/test-console` 的入口列表注册。
+复制普通需求咒言交给 AI。`context D014` 会实时读取原咒言、全部变更、进度和调试规则。AI 按现状接续开发，核验后在 `/Users/zz/work/code/audi` 创建或完善配套模块，在 `/test-console` 注册入口，并将 audi 改动和验证结果一并交付。旧版 `context D014 --task debug-page` 继续兼容。
 
 调试页就绪后，需求卡片会显示「启动本地 audi」：一键在本地 audi 仓库启动开发服务，服务就绪后自动在浏览器打开当前调试模块；运行期间可「打开本地调试页」或「停止」，无需回到终端。
 
-`report --stage` 可记录 `developing`、`development-complete`、`debug-page-ready`、`testing-passed`。核验结果需要 `--summary` 和简短证据 `--details`；页面结果需要真实 `--debug-page '/模块路由'`，确认可访问后可补 `--debug-url`。先核验开发再报页面就绪，AI随后简单试调能独立验证的部分。`testing-passed` 只表示这些实际执行的部分通过，界面显示「AI试调已完成 · 待人工联调」。反馈需简短区分已测及结果、未测及原因、待用户联调事项；最终内部／外部联调测试由用户协调进行。只完成页面或构建不能写试调通过，剩余需要人工配合时直接交接。
+卡片显示主状态及明细。AI 用 `report --stage` 记录 `developing`、`development-complete`、`debug-testing`、`debug-page-ready` 和 `testing-passed`。无需调试页时，用 `ai-checks-complete` 交接核验结果。正向阶段需要 `--summary`、证据 `--details` 和 `--expect-code`。首次记录页面时传 `--debug-page '/实际模块路由'`，确认可访问后可补 `--debug-url`。独立试调和交接完成后，卡片自动进入「联调中」。用户在卡片上确认联调通过并验收。
 
 `show/context` 返回 `item.execution` 和 `item.execution_needs_review`。原咒言、追加变更或需求资料改变后，旧结论提示重新核验；仅补充进度、分支或排期不使它失效。代码后续改变或测试失败时，AI 应回退最后可靠阶段。执行结论独立于个人状态，不自动完成或归档。
 
@@ -92,7 +92,7 @@
 - 参数、目标、并发冲突或本地读写失败：退出码 2，错误信息在 `error.code` 和 `error.message`。
 - `sync.status: skipped` 仅代表本地保存，没有宣称远端同步成功。
 
-普通开发需求不提供状态修改、删除或归档命令。开发结束通过进度记录“开发完成，待验收”。
+联调中可在卡片保存联调问题。普通 `context` 读取未解决问题。确认需改代码时，`report --stage developing` 回到开发，独立验证后交回联调复测。需求追加后，用 `report --change-impact implementation|tests|none|acceptance` 记录影响和依据，再继续对应阶段。主状态和确认验收由用户在 D板操作。
 
 线上排查在用户明确要求后可轻量完结：`incident close P001 --expect-title '最新标题' --expect-revision 'show返回的revision' --outcome resolved --summary '一句话实际结论'`。outcome支持resolved（已处理）、handed-off（已定位并交接）、stopped（结束本次排查，原因未定），可补--details，仅本地保留明细。命令写入完结结果与一条概括，标为已完成，保留历史、摘要和经验；不要求另写摘要或重复经验判断，不清理工作树、不操作需求流。普通需求不可使用，未勾选的上线事项阻止完结，空清单无需二次确认。已完结重试返回unchanged，不重复记录或覆盖结论。恢复仍在D板操作。默认缓存同步总览，自定义cache或--no-sync不上传；同步失败只重试sync。详见`guide --topic incident`。
 

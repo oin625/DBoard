@@ -43,6 +43,8 @@ class CodeVersionTests(unittest.TestCase):
         rejected = self.call(*stale_request, success=False)
         self.assertEqual(rejected["error"]["code"], "CODE_REVISION_CONFLICT")
         self.assertEqual(before, self.cache.read_bytes())
+        self.assertEqual(self.milestone("testing-passed", success=False)["error"]["code"], "CODE_REVISION_CONFLICT")
+        self.assertEqual(before, self.cache.read_bytes())
         self.call(*self.args(self.show(), "--summary", "发现新改动，待重新测试。"))
         self.assertTrue(self.show()["execution_needs_review"])
         self.milestone("developing")
