@@ -1,0 +1,58 @@
+Architecture/demand-status-flow.excalidraw
+  h_6bb6240c74d11f 1-3211
+Architecture/demand-status-flow.mmd
+  h_6bb6240c74d11f 1-44
+CLITests/test_dboard_code.py
+  h_6bb6240c74d11f 46-47
+CLITests/test_dboard_debug.py
+  h_6bb6240c74d11f 51-59,63-80
+CLITests/test_dboard_debug_policy.py
+  h_6bb6240c74d11f 22-32,56-57,60-66
+Resources/skills/dboard-feedback/SKILL.md
+  h_6bb6240c74d11f 45-53
+Resources/skills/dboard-feedback/references/debug-page.md
+  h_6bb6240c74d11f 3,5,57,59
+Resources/skills/dboard-feedback/references/feedback.md
+  h_6bb6240c74d11f 15,17,19-23
+Sources/DBoardView.swift
+  h_6bb6240c74d11f 1005,1012-1015,1022-1023,1084-1085,1216,1227-1228,1238-1239,1256,1259
+Sources/DItemEditor.swift
+  h_6bb6240c74d11f 201-202,206-209,497-499,766-773,775-785,798,812,829-831
+Sources/DboardAITaskContext.swift
+  h_6bb6240c74d11f 17-19,21-22
+Sources/DemandCodeReview.swift
+  h_6bb6240c74d11f 21-22,41-44,46,72,95-96
+Sources/DemandDebuggingView.swift
+  h_6bb6240c74d11f 15-16,42-45
+Sources/DemandExecution.swift
+  h_6bb6240c74d11f 9,12,16-20
+Sources/DemandMatrixView.swift
+  h_6bb6240c74d11f 196,198
+Sources/DemandQuickOpen.swift
+  h_6bb6240c74d11f 255,265,347-348
+Sources/DemandWorkflow.swift
+  h_6bb6240c74d11f 1-255
+Sources/Models.swift
+  h_6bb6240c74d11f 103-104,588-589
+Tests/DemandCardInteractionTests.swift
+  h_6bb6240c74d11f 38
+Tests/DemandDebuggingTests.swift
+  h_6bb6240c74d11f 54-186
+Tools/README.md
+  h_6bb6240c74d11f 22,26,95
+Tools/dboard_ai.py
+  h_6bb6240c74d11f 304-382,453-454,457-506,525-537,542-543,852-857,859-861,936,943-957,1070,1102-1108,1133-1136,1139-1142,1148,1468,1485-1487,1489,1548-1550,1836,1867-1868
+Tools/dboard_handoff.py
+  h_6bb6240c74d11f 369,427-431,436
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9f36d05840c96be304470e3a21e6f9b8b744ab6c",
+  "prompts": {},
+  "humans": {
+    "h_6bb6240c74d11f": {
+      "author": "zhouzihan <zzh02513336@taobao.com>"
+    }
+  }
+}
