@@ -4,11 +4,45 @@ import Foundation
 /// Export may escape prose punctuation and resize table rulers; code remains literal.
 enum DemandDeliveryDocumentVerification {
     static func matches(actual: String, expected: String) -> Bool {
-        let expected = canonical(expected)
-        return !expected.isEmpty && canonical(actual) == expected
+        let expected = canonical(expected, expected: true)
+        return !expected.isEmpty && (canonical(actual) == expected || canonical(actual, decodeTableCode: true) == expected)
     }
 
-    private static func canonical(_ markdown: String) -> String {
+    static func imageTarget(_ line: String) -> String? {
+        let pattern = #"^!\[[^\]]*\]\((?:<([^>]+)>|([^\s)]+))(?:\s+\"[^\"]*\")?\)$"#
+        let text = line.trimmed
+        guard let match = try? NSRegularExpression(pattern: pattern).firstMatch(in: text,
+            range: NSRange(text.startIndex..., in: text)) else { return nil }
+        return [1, 2].compactMap { Range(match.range(at: $0), in: text).map { String(text[$0]) } }.first
+    }
+
+    static func replacingImages(in markdown: String, with targets: [String: String]) -> String {
+        mapImages(in: markdown) { targets[$0] }
+    }
+
+    static func mapImages(in markdown: String, transform: (String) -> String?) -> String {
+        var fence: Character?
+        return markdown.components(separatedBy: "\n").map { line in
+            let trimmed = line.trimmed
+            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
+                if fence == nil { fence = trimmed.first }
+                else if fence == trimmed.first && trimmed.allSatisfy({ $0 == fence }) { fence = nil }
+                return line
+            }
+            guard fence == nil, let target = imageTarget(line), let replacement = transform(target) else { return line }
+            return "![](\(replacement))"
+        }.joined(separator: "\n")
+    }
+
+    static func imageIdentity(_ target: String) -> String {
+        guard let url = URL(string: target), url.scheme == "https",
+              url.host?.hasPrefix("alidocs2.oss-") == true, url.host?.hasSuffix(".aliyuncs.com") == true,
+              url.path.hasPrefix("/res/"), url.deletingLastPathComponent().lastPathComponent == "img",
+              let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent) else { return target }
+        return "dingtalk-image:" + id.uuidString.lowercased()
+    }
+
+    private static func canonical(_ markdown: String, expected: Bool = false, decodeTableCode: Bool = false) -> String {
         let punctuation = Set("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
         var result = ""
         var fence: String?
@@ -33,7 +67,13 @@ enum DemandDeliveryDocumentVerification {
             // A Markdown table ruler has no document content.
             if line.range(of: #"^\|(?:\s*:?-+:?\s*\|)+$"#, options: .regularExpression) != nil { continue }
 
-            let characters = Array(line)
+            if let target = imageTarget(line) {
+                let identity = !expected && target.hasPrefix("dingtalk-image:") ? "invalid:" + target : imageIdentity(target)
+                result += "\n![](\(identity))\n"
+                continue
+            }
+            let unwrappedLinks = line.replacingOccurrences(of: #"\]\(<([^>]+)>\)"#, with: "]($1)", options: .regularExpression)
+            let characters = Array(unwrappedLinks)
             var index = 0
             var inlineDelimiter = 0
             while index < characters.count {
@@ -53,6 +93,14 @@ enum DemandDeliveryDocumentVerification {
                     result.append(characters[index + 1])
                     index += 2
                     continue
+                }
+                if decodeTableCode && line.hasPrefix("|") && inlineDelimiter != 0 && character == "&" {
+                    let remaining = characters[index...]
+                    if let entity = [("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&")].first(where: { remaining.starts(with: $0.0) }) {
+                        result += entity.1
+                        index += entity.0.count
+                        continue
+                    }
                 }
                 if inlineDelimiter != 0 || !character.isWhitespace { result.append(character) }
                 index += 1

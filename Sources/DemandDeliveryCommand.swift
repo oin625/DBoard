@@ -5,8 +5,8 @@ import Darwin
 enum DemandDeliveryCommand {
     static func run(_ arguments: [String]) -> Never {
         do {
-            guard arguments.count >= 4, ["preview", "submit"].contains(arguments[1]) else {
-                throw DemandDeliveryError.message("Use delivery preview or submit with the exact task and cache.")
+            guard arguments.count >= 4, ["preview", "repair", "submit"].contains(arguments[1]) else {
+                throw DemandDeliveryError.message("Use delivery preview, repair or submit with the exact task and cache.")
             }
             let mode = arguments[1], id = arguments[2], cache = URL(fileURLWithPath: arguments[3])
             let plan = try DemandDeliveryPlan.load(id: id, at: cache)
@@ -20,9 +20,14 @@ enum DemandDeliveryCommand {
                 throw DemandDeliveryError.message("方案或开发分支已变化，请重新 preview 再确认提交。")
             }
             let workflow = DemandDeliveryWorkflow()
-            let receipt = try workflow.run(plan, cacheURL: cache, stillCurrent: {
+            let receipt = try workflow.run(plan, cacheURL: cache, repairOnly: mode == "repair", stillCurrent: {
                 try DemandDeliveryPlan.load(id: id, at: cache).key == plan.key
             })
+            if mode == "repair" {
+                emit(["success": true, "id": id, "document_url": receipt.documentURL ?? "",
+                    "images_verified": receipt.images?.count ?? 0, "remote_confirmed": false])
+                exit(0)
+            }
             emit(["success": receipt.confirmed && receipt.progressRecorded, "local_saved": receipt.progressRecorded,
                 "remote_confirmed": receipt.confirmed,
                 "id": id, "document_url": receipt.documentURL ?? "", "delivery_revision": plan.key,

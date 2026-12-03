@@ -83,6 +83,39 @@ extension DemandDeliveryServices {
                 throw DemandDeliveryError.message("远端方案标题已被修改，请核对后再提交。")
             }
             _ = try DemandDeliveryRemote.dws(["drive", "rename", "--node", url, "--name", title])
+        }, uploadImage: { url, file in
+            let result = try DemandDeliveryRemote.dws(["doc", "media", "upload", "--node", url, "--file", file.path, "--yes"])
+            guard let id = (result["resourceId"] as? String).flatMap(UUID.init(uuidString:)),
+                  let resourceURL = result["resourceUrl"] as? String,
+                  resourceURL.range(of: #"^/core/api/resources/img/[a-fA-F0-9]+$"#, options: .regularExpression) != nil else {
+                throw DemandDeliveryError.message("钉钉未返回可核验的图片资源。")
+            }
+            return DemandDeliveryImage(resourceID: id, resourceURL: resourceURL)
+        }, replaceImage: { url, path, image in
+            var start = 0
+            var ids: [String] = []
+            while true {
+                let result = try DemandDeliveryRemote.dws(["doc", "block", "list", "--node", url,
+                    "--start-index", String(start), "--end-index", String(start + 49)])
+                guard let blocks = result["blocks"] as? [[String: Any]], let more = result["hasMore"] as? Bool else {
+                    throw DemandDeliveryError.message("无法读取技术方案的图片位置。")
+                }
+                for block in blocks {
+                    guard let element = block["element"] as? [String: Any], let id = element["id"] as? String,
+                          let paragraph = element["paragraph"] as? [String: Any], paragraph["text"] as? String == "",
+                          let children = paragraph["elements"] as? [[String: Any]], children.count == 1,
+                          let media = children[0]["image"] as? [String: Any], media["src"] as? String == path else { continue }
+                    ids.append(id)
+                }
+                if !more { break }
+                guard !blocks.isEmpty else { throw DemandDeliveryError.message("技术方案图片位置分页异常。") }
+                start += blocks.count
+            }
+            guard !ids.isEmpty else { throw DemandDeliveryError.message("技术方案里的本机图片引用已变化，请核对后重试。") }
+            for id in ids {
+                _ = try DemandDeliveryRemote.dws(["doc", "block", "update", "--node", url, "--block-id", id,
+                    "--content-format", "markdown", "--content", "![](\(image.resourceURL))"])
+            }
         })
     }
 }
@@ -151,9 +184,14 @@ enum DemandDeliveryRemote {
 
     static func decodeDWS(_ result: CommandResult, arguments: [String]) throws -> [String: Any] {
         let object = replyObject(result.stdout)
-        if result.succeeded, let object,
-           let bytes = try? JSONSerialization.data(withJSONObject: object), BusinessResponse.succeeded(bytes) {
-            return object
+        if result.succeeded, let object {
+            if arguments.prefix(3) == ["doc", "media", "upload"],
+               object["error"] == nil, object["resourceId"] is String, object["resourceUrl"] is String {
+                return object
+            }
+            if let bytes = try? JSONSerialization.data(withJSONObject: object), BusinessResponse.succeeded(bytes) {
+                return object
+            }
         }
         let failure = replyObject(result.stderr) ?? object
         let detail = failure?["error"] as? [String: Any]

@@ -205,6 +205,19 @@ struct DemandDeliveryReceipt: Codable {
     var progressRecorded = false
     var previousDocumentMarkdown: String? = nil
     var previousDocumentTitle: String? = nil
+    var images: [String: DemandDeliveryImage]? = nil
+
+    var publishedMarkdown: String {
+        DemandDeliveryDocumentVerification.replacingImages(in: markdown,
+            with: (images ?? [:]).mapValues(\.identity))
+    }
+}
+
+struct DemandDeliveryImage: Codable {
+    let resourceID: UUID
+    let resourceURL: String
+
+    var identity: String { "dingtalk-image:" + resourceID.uuidString.lowercased() }
 }
 
 final class DemandDeliveryStore {
@@ -253,6 +266,8 @@ struct DemandDeliveryServices {
     var readDocument: ((String) throws -> String)? = nil
     var updateDocument: ((String, String) throws -> Void)? = nil
     var renameDocument: ((String, String, String) throws -> Void)? = nil
+    var uploadImage: ((String, URL) throws -> DemandDeliveryImage)? = nil
+    var replaceImage: ((String, String, DemandDeliveryImage) throws -> Void)? = nil
 }
 
 /// Serialized durable checkpoints protect retries even across application restarts.
@@ -268,11 +283,12 @@ final class DemandDeliveryWorkflow {
         return formatter.string(from: Date())
     }
 
-    func run(_ plan: DemandDeliveryPlan, cacheURL: URL? = nil, stillCurrent: () throws -> Bool,
-             phase: (String) -> Void = { _ in }) throws -> DemandDeliveryReceipt {
+    func run(_ plan: DemandDeliveryPlan, cacheURL: URL? = nil, repairOnly: Bool = false,
+             stillCurrent: () throws -> Bool, phase: (String) -> Void = { _ in }) throws -> DemandDeliveryReceipt {
         try store.withLock {
-            var receipt = try confirmDelivery(plan, stillCurrent: stillCurrent, phase: phase)
-            if let cacheURL, let url = receipt.documentURL, !receipt.progressRecorded,
+            var receipt = try confirmDelivery(plan, cacheURL: cacheURL, repairOnly: repairOnly,
+                stillCurrent: stillCurrent, phase: phase)
+            if !repairOnly, let cacheURL, let url = receipt.documentURL, !receipt.progressRecorded,
                recordProgress(plan, documentURL: url, at: cacheURL) {
                 receipt.progressRecorded = true
                 try store.save(receipt)
@@ -315,15 +331,20 @@ final class DemandDeliveryWorkflow {
         return DItemStore.appendProgress(id: id, text: summary, details: details, at: cacheURL, expectedLink: plan.link)
     }
 
-    private func confirmDelivery(_ plan: DemandDeliveryPlan, stillCurrent: () throws -> Bool,
-                                 phase: (String) -> Void) throws -> DemandDeliveryReceipt {
-        try services.validate(plan.link)
+    private func confirmDelivery(_ plan: DemandDeliveryPlan, cacheURL: URL?, repairOnly: Bool,
+                                 stillCurrent: () throws -> Bool, phase: (String) -> Void) throws -> DemandDeliveryReceipt {
+        if !repairOnly { try services.validate(plan.link) }
         let records = try store.read()
+        if repairOnly {
+            guard let existing = records[plan.key], existing.documentURL != nil, !existing.confirmed, !existing.submitting else {
+                throw DemandDeliveryError.message("没有可以修复的本次未提交交付文档。")
+            }
+        }
         let previous = records.values.filter { $0.itemID == plan.item.id && $0.reqID == plan.link.id && $0.confirmed && $0.documentURL != nil }
             .sorted { $0.title < $1.title }.last
         var receipt = records[plan.key] ?? DemandDeliveryReceipt(key: plan.key, itemID: plan.item.id,
             reqID: plan.link.id, title: "\(plan.link.no)-\(plan.item.id) \(plan.item.technicalPlan?.title ?? plan.item.displayTitle + " · 技术方案")",
-            markdown: "", documentURL: previous?.documentURL, previousDocumentMarkdown: previous?.markdown,
+            markdown: "", documentURL: previous?.documentURL, previousDocumentMarkdown: previous?.publishedMarkdown,
             previousDocumentTitle: previous?.title)
         guard receipt.key == plan.key, receipt.itemID == plan.item.id, receipt.reqID == plan.link.id else {
             throw DemandDeliveryError.message("本地交付记录与需求不一致，已停止提交。")
@@ -360,7 +381,8 @@ final class DemandDeliveryWorkflow {
                 throw DemandDeliveryError.message("已有方案需要更新，请核对文档后重试。")
             }
             let actual = try read(url)
-            if !DemandDeliveryDocumentVerification.matches(actual: actual, expected: receipt.markdown) {
+            if !DemandDeliveryDocumentVerification.matches(actual: localImageReferences(actual, receipt: receipt),
+                expected: receipt.markdown) {
                 guard DemandDeliveryDocumentVerification.matches(actual: actual, expected: previousMarkdown) else {
                     throw DemandDeliveryError.message("远端技术方案已被修改，内容已保留；请核对后再提交。")
                 }
@@ -369,13 +391,17 @@ final class DemandDeliveryWorkflow {
                 try update(url, receipt.markdown)
             }
         }
-        try services.verifyDocument(url, receipt.markdown)
+        let artifacts = (cacheURL ?? URL(fileURLWithPath: CacheFile.path)).deletingLastPathComponent()
+            .appendingPathComponent("dboard-artifacts").appendingPathComponent(plan.item.id)
+        try publishImages(in: &receipt, document: url, artifacts: artifacts, stillCurrent: stillCurrent, phase: phase)
+        try services.verifyDocument(url, receipt.publishedMarkdown)
         if let oldTitle = receipt.previousDocumentTitle, oldTitle != receipt.title, let rename = services.renameDocument {
             try rename(url, oldTitle, receipt.title)
         }
         receipt.previousDocumentMarkdown = nil
         receipt.previousDocumentTitle = nil
         try store.save(receipt)
+        if repairOnly { return receipt }
         let remote = try services.listDeliverables(plan.link.id)
         if plan.matches(remote, url: url) {
             receipt.confirmed = true; receipt.submitting = false
@@ -402,6 +428,57 @@ final class DemandDeliveryWorkflow {
         receipt.confirmed = true; receipt.submitting = false
         try store.save(receipt)
         return receipt
+    }
+
+    private func localImageReferences(_ markdown: String, receipt: DemandDeliveryReceipt) -> String {
+        let images = receipt.images ?? [:]
+        return DemandDeliveryDocumentVerification.mapImages(in: markdown) { target in
+            let identity = DemandDeliveryDocumentVerification.imageIdentity(target)
+            return images.first(where: { $0.value.identity == identity }).map { "<\($0.key)>" }
+        }
+    }
+
+    private func publishImages(in receipt: inout DemandDeliveryReceipt, document: String, artifacts: URL,
+                               stillCurrent: () throws -> Bool, phase: (String) -> Void) throws {
+        var paths: [String] = []
+        _ = DemandDeliveryDocumentVerification.mapImages(in: receipt.markdown) { target in
+            if target.hasPrefix("/"), !target.hasPrefix("/core/api/resources/"), !paths.contains(target) { paths.append(target) }
+            return nil
+        }
+        guard !paths.isEmpty else { return }
+        guard let read = services.readDocument, let upload = services.uploadImage, let replace = services.replaceImage else {
+            throw DemandDeliveryError.message("当前交付工具无法上传技术方案图片。")
+        }
+        let actual = try read(document)
+        guard DemandDeliveryDocumentVerification.matches(actual: localImageReferences(actual, receipt: receipt),
+            expected: receipt.markdown) else {
+            throw DemandDeliveryError.message("在线技术方案与原稿不一致，已保留文档，请核对后重试。")
+        }
+        var unresolved = Set<String>()
+        _ = DemandDeliveryDocumentVerification.mapImages(in: actual) { target in
+            unresolved.insert(target)
+            return nil
+        }
+        let root = artifacts.resolvingSymlinksInPath().standardizedFileURL.path + "/"
+        for path in paths where unresolved.contains(path) {
+            let file = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL
+            guard file.path.hasPrefix(root), ["png", "jpg", "jpeg", "gif", "webp", "svg"].contains(file.pathExtension.lowercased()),
+                  (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
+                throw DemandDeliveryError.message("找不到本需求目录内的可上传图片：\(file.lastPathComponent)。")
+            }
+            guard try stillCurrent() else { throw DemandDeliveryError.message("方案或代码已变化，图片未继续上传。") }
+            phase("上传技术方案图片…")
+            let image: DemandDeliveryImage
+            if let saved = receipt.images?[path] { image = saved }
+            else {
+                image = try upload(document, file)
+                var uploaded = receipt.images ?? [:]
+                uploaded[path] = image
+                receipt.images = uploaded
+                try store.save(receipt)
+            }
+            try replace(document, path, image)
+        }
     }
 }
 

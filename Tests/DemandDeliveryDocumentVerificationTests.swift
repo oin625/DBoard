@@ -34,6 +34,29 @@ final class DemandDeliveryDocumentVerificationTests: XCTestCase {
             actual: exported.replacingOccurrences(of: "\n", with: "\r\n"), expected: expected))
     }
 
+    func testDingtalkImageAndTableCodeRoundTripKeepsResourceIdentity() {
+        let resource = "5f657531-14f4-4e3e-8e5b-4d1113403f3a"
+        let expected = """
+        ## 流程
+        ![交互图](dingtalk-image:\(resource))
+        [图源](</tmp/diagram.excalidraw>)
+        | `Result<CarPriceResp>` |
+        """
+        let actual = """
+        ## 流程
+        ![](https://alidocs2.oss-cn-zhangjiakou.aliyuncs.com/res/doc/img/\(resource).png?Expires=123 "")
+        [图源](/tmp/diagram.excalidraw)
+        | `Result&lt;CarPriceResp&gt;` |
+        """
+        XCTAssertTrue(DemandDeliveryDocumentVerification.matches(actual: actual, expected: expected))
+        for changed in [actual.replacingOccurrences(of: resource, with: UUID().uuidString),
+                        actual.replacingOccurrences(of: "CarPriceResp", with: "OtherResp"),
+                        actual.components(separatedBy: "\n").filter { !$0.hasPrefix("![") }.joined(separator: "\n")] {
+            XCTAssertFalse(DemandDeliveryDocumentVerification.matches(actual: changed, expected: expected))
+        }
+        XCTAssertFalse(DemandDeliveryDocumentVerification.matches(actual: expected, expected: expected))
+    }
+
     func testActualChangesInErrorCodeBranchSignatureAndStatusAreRejected() {
         for text in [
             exported.replacingOccurrences(of: "-110", with: "110"),
