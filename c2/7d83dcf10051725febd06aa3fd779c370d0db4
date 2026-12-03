@@ -1,0 +1,18 @@
+Sources/DemandDetailWindow.swift
+  h_6bb6240c74d11f 125-126,130-133,161-170
+Sources/DemandMatrixView.swift
+  h_6bb6240c74d11f 248-249,282-283
+Tests/DemandQuickOpenTests.swift
+  h_6bb6240c74d11f 487,496-501
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c27d83dcf10051725febd06aa3fd779c370d0db4",
+  "prompts": {},
+  "humans": {
+    "h_6bb6240c74d11f": {
+      "author": "zhouzihan <zzh02513336@taobao.com>"
+    }
+  }
+}
