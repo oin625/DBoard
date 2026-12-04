@@ -447,6 +447,20 @@ final class SkillsViewModel: ObservableObject {
     }
 
     var filtered: [SkillItem] { Array(matchedItems.prefix(assetLimit)) }
+    struct CategoryGroup: Identifiable {
+        var id: String { category }
+        let category: String
+        let items: [SkillItem]
+        let total: Int
+    }
+    var filteredGroups: [CategoryGroup] {
+        let visible = Dictionary(grouping: filtered, by: \.category)
+        let totals = Dictionary(grouping: matchedItems, by: \.category)
+        return categories.compactMap { category, _ in
+            guard category != "全部", let members = visible[category], !members.isEmpty else { return nil }
+            return CategoryGroup(category: category, items: members, total: totals[category]?.count ?? members.count)
+        }
+    }
     var sourceOptions: [String] { ["全部来源"] + Set(scopedItems.flatMap(\.sourceLabels)).sorted() }
     var canLoadMore: Bool { filtered.count < matchedItems.count }
     func clearFilters() {

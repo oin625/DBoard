@@ -14,6 +14,22 @@ final class SkillLibraryTests: XCTestCase {
                   enabled: enabled, category: "开发工具", sources: [source])
     }
 
+    func testEveryScopeGroupsItsOwnSearchResultsByCategory() {
+        let vm = model()
+        var a = skill("review", source: "公共库"); a.publicMember = true; a.category = "通用开发指导"
+        var b = skill("query", source: "公共库"); b.publicMember = true; b.category = "业务开发与排查"
+        var c = skill("qwen-company", source: "Qwen"); c.category = "公司工具"
+        vm.items = [b, c, a]
+        vm.selectLibrary("公共库")
+        XCTAssertEqual(vm.filteredGroups.map(\.category), ["通用开发指导", "业务开发与排查"])
+        XCTAssertEqual(vm.filteredGroups.flatMap(\.items).count, 2)
+        vm.search = "review"
+        XCTAssertEqual(vm.filteredGroups.map(\.category), ["通用开发指导"])
+        vm.selectLibrary("Qwen")
+        XCTAssertEqual(vm.filteredGroups.map(\.category), ["公司工具"])
+        XCTAssertEqual(vm.filteredGroups[0].items[0].id, c.id)
+    }
+
     func testPublicCategoryIgnoresLegacyOverrideAndKeepsNewAssignments() {
         let vm = model()
         var shared = skill("code-review", source: "公共库")

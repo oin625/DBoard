@@ -204,8 +204,7 @@ struct SkillsBoardView: View {
                 .padding(.horizontal, 11).frame(height: 38)
                 .background {
                     if selected {
-                        RoundedRectangle(cornerRadius: 10).fill(theme.current.cardFill)
-                            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(theme.current.accentPrimary.opacity(0.3), lineWidth: 1) }
+                        RoundedRectangle(cornerRadius: 6).fill(theme.current.accentPrimary.opacity(0.10))
                     }
                 }.contentShape(Rectangle())
         }.buttonStyle(DBoardPlainButtonStyle())
@@ -241,11 +240,23 @@ struct SkillsBoardView: View {
                     }.foregroundStyle(theme.current.textSecondary)
                         .frame(maxWidth: .infinity).padding(.vertical, 60)
                 } else {
-                    ForEach(vm.filtered) { item in
-                        card(item).tag(item.id)
-                            .listRowSeparator(.hidden)
-                            .listRowInsets(EdgeInsets(top: 3, leading: 0, bottom: 3, trailing: 0))
-                            .listRowBackground(Color.clear)
+                    ForEach(vm.filteredGroups) { group in
+                        Section {
+                            ForEach(group.items) { item in
+                                card(item).tag(item.id)
+                                    .listRowSeparator(.hidden)
+                                    .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))
+                                    .listRowBackground(Color.clear)
+                            }
+                        } header: {
+                            HStack(spacing: 8) {
+                                Text(group.category).dboardFont(size: 12, weight: .semibold)
+                                Text("\(group.total)").dboardFont(size: 11).monospacedDigit()
+                                Spacer()
+                            }.foregroundStyle(theme.current.textSecondary)
+                                .padding(.top, 12).padding(.bottom, 6)
+                                .textCase(nil)
+                        }
                     }
                     if vm.canLoadMore {
                         Button("显示更多（\(vm.filtered.count) / \(vm.matchedItems.count)）") { vm.loadMoreAssets() }
@@ -253,6 +264,7 @@ struct SkillsBoardView: View {
                     }
                 }
             }.listStyle(.plain).scrollContentBackground(.hidden).focused($listFocused)
+                .background(SkillListSelectionAppearance())
         }.padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 14)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -343,22 +355,19 @@ struct SkillsBoardView: View {
                     .truncationMode(.tail).padding(.trailing, 28)
                 Text(vm.note(for: item).isEmpty ? (item.libraryDescription.isEmpty ? "暂无用途说明" : item.libraryDescription) : vm.note(for: item))
                     .dboardFont(size: 12).lineSpacing(3)
-                    .foregroundStyle(theme.current.textSecondary).lineLimit(2)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                HStack(spacing: 5) {
-                    Text(item.publicMember ? "公共技能 · 统一维护" : item.identityLabel + " · " + item.sourceLabels.prefix(2).joined(separator: " · ")).lineLimit(1)
-                    Spacer(minLength: 2)
-                    Text(item.category).lineLimit(1)
-                }.dboardFont(size: 10).foregroundStyle(theme.current.textSecondary)
-            }.padding(12).frame(maxWidth: .infinity, alignment: .leading).frame(height: 98)
-                .background(theme.current.cardFill, in: RoundedRectangle(cornerRadius: 14))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 14)
-                        .strokeBorder(isSelected ? theme.current.accentPrimary : theme.current.separator.opacity(0.65),
-                                      lineWidth: isSelected ? 1.5 : 1)
+                    .foregroundStyle(theme.current.textSecondary).lineLimit(2).padding(.trailing, 24)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+            }.padding(.horizontal, 12).padding(.vertical, 10)
+                .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
+                .background(isSelected ? theme.current.accentPrimary.opacity(0.09) : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 6))
+                .overlay(alignment: .leading) {
+                    if isSelected {
+                        RoundedRectangle(cornerRadius: 2).fill(theme.current.accentPrimary)
+                            .frame(width: 3).padding(.vertical, 8)
+                    }
                 }
-                .shadow(color: theme.current.shadow.opacity(isSelected ? 0.09 : 0.035), radius: 7, y: 2)
-                .contentShape(RoundedRectangle(cornerRadius: 14))
+                .contentShape(RoundedRectangle(cornerRadius: 6))
         }.buttonStyle(DBoardPlainButtonStyle())
             .overlay(alignment: .topTrailing) {
                 Button { vm.toggleFavorite(item) } label: {
@@ -607,5 +616,36 @@ private struct SkillDocumentText: View {
             .dboardFont(size: 12).lineSpacing(5).textSelection(.enabled)
             .foregroundStyle(theme.current.textPrimary)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Keep native list navigation and focus while drawing selection once in the skill row.
+private struct SkillListSelectionAppearance: NSViewRepresentable {
+    final class Probe: NSView {
+        func configure() {
+            var ancestor = superview
+            while let container = ancestor {
+                if let table = tableView(in: container) {
+                    table.selectionHighlightStyle = .none
+                    return
+                }
+                ancestor = container.superview
+            }
+        }
+        private func tableView(in view: NSView) -> NSTableView? {
+            if let table = view as? NSTableView { return table }
+            for child in view.subviews {
+                if let table = tableView(in: child) { return table }
+            }
+            return nil
+        }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            DispatchQueue.main.async { [weak self] in self?.configure() }
+        }
+    }
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ view: Probe, context: Context) {
+        DispatchQueue.main.async { [weak view] in view?.configure() }
     }
 }
