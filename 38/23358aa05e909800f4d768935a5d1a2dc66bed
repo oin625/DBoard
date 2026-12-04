@@ -1,0 +1,22 @@
+Sources/DBoardView.swift
+  h_6bb6240c74d11f 106-107,145-146,263-264,295-297,316,320-323,338,344,686,688-694,950,952-957,1033-1040
+Sources/DemandKeyboardControls.swift
+  h_6bb6240c74d11f 237,287-296
+Sources/DemandWindowKeyboardNavigation.swift
+  h_6bb6240c74d11f 180-181,184-185,187-188,249,262-263
+Sources/WorkspaceOverview.swift
+  h_6bb6240c74d11f 182,204,210,214,242,248-254
+Tests/DesktopWorkspaceTests.swift
+  h_6bb6240c74d11f 91,94-95,102,104-110,118-121,125-134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3823358aa05e909800f4d768935a5d1a2dc66bed",
+  "prompts": {},
+  "humans": {
+    "h_6bb6240c74d11f": {
+      "author": "zhouzihan <zzh02513336@taobao.com>"
+    }
+  }
+}
