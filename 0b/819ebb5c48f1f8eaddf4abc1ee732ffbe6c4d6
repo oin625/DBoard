@@ -1,0 +1,18 @@
+Sources/SkillGovernanceCatalog.swift
+  h_6bb6240c74d11f 8
+Sources/SkillLibraryView.swift
+  h_6bb6240c74d11f 346,351
+Sources/SkillsBoard.swift
+  h_6bb6240c74d11f 52-53,690-691
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0b819ebb5c48f1f8eaddf4abc1ee732ffbe6c4d6",
+  "prompts": {},
+  "humans": {
+    "h_6bb6240c74d11f": {
+      "author": "zhouzihan <zzh02513336@taobao.com>"
+    }
+  }
+}
