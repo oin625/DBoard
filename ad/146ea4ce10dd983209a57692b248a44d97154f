@@ -1,0 +1,38 @@
+Sources/ProcessRunner.swift
+  h_6bb6240c74d11f 51,56-57,70-76
+Sources/SkillLibrary.swift
+  h_6bb6240c74d11f 36-38
+Sources/SkillLibraryView.swift
+  h_6bb6240c74d11f 188,384,413-416,507,564-565,567-571,622,631,635-647
+Sources/SkillRelationshipMap.swift
+  h_6bb6240c74d11f 9,22,60-63,79,96,151
+Sources/SkillRemoteDocument.swift
+  h_6bb6240c74d11f 1-22
+Sources/SkillUsageCollector.swift
+  h_6bb6240c74d11f 1-285
+Sources/SkillUsageStore.swift
+  h_6bb6240c74d11f 1-156
+Sources/SkillUsageView.swift
+  h_6bb6240c74d11f 1-65
+Sources/SkillsBoard.swift
+  h_6bb6240c74d11f 4,66-69,88-90,96-102,148,154,422-427,433,437,547,553,569,576-603,635
+Tests/SkillLibraryTests.swift
+  h_6bb6240c74d11f 322
+Tests/SkillUsageTests.swift
+  h_6bb6240c74d11f 1-83
+Tools/prepare_skill_usage.py
+  h_6bb6240c74d11f 1-48
+Tools/test_skill_usage.py
+  h_6bb6240c74d11f 1-131
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ad146ea4ce10dd983209a57692b248a44d97154f",
+  "prompts": {},
+  "humans": {
+    "h_6bb6240c74d11f": {
+      "author": "zhouzihan <zzh02513336@taobao.com>"
+    }
+  }
+}
