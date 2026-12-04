@@ -1,0 +1,38 @@
+Sources/DBoardApp.swift
+  h_6bb6240c74d11f 147
+Sources/DBoardView.swift
+  h_6bb6240c74d11f 111-112,290-335,583-586,595,597,675,690-691,696,729-742,757-758,769-775,779-788,790-791,795-798,817-821,825,849,872-873,889,891,899,925-961,991,1000,1011-1014,1224-1225,1279,1320,1325-1327,1335,1339,1341-1342,1373-1375,1395-1398,1404-1408,1538,1550,1904-1908,1910-1911,1926,1928
+Sources/DItemEditor.swift
+  h_6bb6240c74d11f 755,784,790,828,850,855,864,867-873
+Sources/DaemonHealth.swift
+  h_6bb6240c74d11f 180,192-203,206,210-211
+Sources/DemandKeyboardControls.swift
+  h_6bb6240c74d11f 7,18-21,28,33,53,61,115-117,149,151-155,158,202,209,222,246,258,271,275,287
+Sources/DemandListView.swift
+  h_6bb6240c74d11f 57,109,117
+Sources/DemandMatrixView.swift
+  h_6bb6240c74d11f 267-268
+Sources/DemandWindowKeyboardNavigation.swift
+  h_6bb6240c74d11f 126-127,133,155,175-181,183-184,190-191,193,240,246,269-270,289,294,302,320
+Sources/DemandWorkflow.swift
+  h_6bb6240c74d11f 144,159-160,171-172,175-176
+Sources/TryWorkspace.swift
+  h_6bb6240c74d11f 4-17
+Sources/WorkspaceOverview.swift
+  h_6bb6240c74d11f 80,86-87,91-92,137,144,151,160-166,170,180-185,203,208-222,226-241,243-246,249-284,287-288
+Sources/WorkspaceSpaces.swift
+  h_6bb6240c74d11f 28,30-33,37
+Tests/DesktopWorkspaceTests.swift
+  h_6bb6240c74d11f 91-119,157-174
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4df3f8a3add62e2de258d679a756068a44daf778",
+  "prompts": {},
+  "humans": {
+    "h_6bb6240c74d11f": {
+      "author": "zhouzihan <zzh02513336@taobao.com>"
+    }
+  }
+}
