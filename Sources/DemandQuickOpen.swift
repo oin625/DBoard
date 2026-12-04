@@ -282,7 +282,7 @@ struct DemandQuickOpenView: View {
                     .tracking(-0.5).foregroundStyle(.primary).lineLimit(3)
                     .frame(maxWidth: .infinity, alignment: .leading).layoutPriority(2)
                     .allowsHitTesting(false)
-                DemandReminderView(item: entry.item, displayLines: 2, fontSize: 14, showsPencil: true)
+                DemandReminderView(item: entry.item, displayLines: 2, fontSize: 14)
                     .layoutPriority(1)
                 Group {
                     if entry.item.reminder.trimmed.isEmpty, entry.item.isIncident, let stage = entry.item.execution?.stage {

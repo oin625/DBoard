@@ -62,7 +62,6 @@ struct DemandReminderView: View {
     let item: DItem
     var displayLines = 1
     var fontSize: CGFloat = 12
-    var showsPencil = false
     @State private var editing = false
     @FocusState private var focused: Bool
 
@@ -89,15 +88,12 @@ struct DemandReminderView: View {
                     .background(InlineEditClickBoundary(onOutsideClick: finishEditing))
             } else {
                 Button { editing = true } label: {
-                    HStack(spacing: 5) {
-                        if showsPencil { Image(systemName: "pencil").dboardFont(size: 11).accessibilityHidden(true) }
-                        Text(text.isEmpty ? "写一句进展提醒…" : text)
-                            .font(fm.font(fontSize))
-                            .lineLimit(displayLines)
-                    }
-                    .foregroundStyle(text.isEmpty ? theme.current.textSecondary : DemandReminder.color)
-                    .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
-                    .contentShape(Rectangle())
+                    Text(text.isEmpty ? "写一句进展提醒…" : text)
+                        .font(fm.font(fontSize))
+                        .lineLimit(displayLines)
+                        .foregroundStyle(text.isEmpty ? theme.current.textSecondary : DemandReminder.color)
+                        .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
                 .demandButtonStyle(.plain)
                 .help(text.isEmpty ? "添加进展提醒" : text)
