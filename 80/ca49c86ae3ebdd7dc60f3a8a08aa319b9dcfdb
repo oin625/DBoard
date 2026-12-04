@@ -1,0 +1,14 @@
+Sources/SkillRelationshipMap.swift
+  h_6bb6240c74d11f 16-28,49-54,58-64,170-205
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "80ca49c86ae3ebdd7dc60f3a8a08aa319b9dcfdb",
+  "prompts": {},
+  "humans": {
+    "h_6bb6240c74d11f": {
+      "author": "zhouzihan <zzh02513336@taobao.com>"
+    }
+  }
+}
