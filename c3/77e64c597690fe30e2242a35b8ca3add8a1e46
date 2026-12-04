@@ -1,0 +1,16 @@
+Sources/DemandQuickOpen.swift
+  h_6bb6240c74d11f 285
+Sources/DemandReminder.swift
+  h_6bb6240c74d11f 91-96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c377e64c597690fe30e2242a35b8ca3add8a1e46",
+  "prompts": {},
+  "humans": {
+    "h_6bb6240c74d11f": {
+      "author": "zhouzihan <zzh02513336@taobao.com>"
+    }
+  }
+}
