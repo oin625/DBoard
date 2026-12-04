@@ -12,21 +12,24 @@ struct SkillRelationshipMap: View {
         ScrollView {
             VStack(spacing: 0) {
                 node("公共库", icon: "square.stack.3d.up", count: vm.publicItems.count,
-                     subtitle: "统一维护 · Qwen 共享目录 / CloudCLI 启动索引")
-                    .frame(maxWidth: vm.mapExpandedScopes.contains("公共库") ? 700 : 460)
+                     subtitle: "")
+                    .frame(maxWidth: vm.mapExpandedScopes.contains("公共库") ? 700 : 320)
                     .anchorPreference(key: SkillGraphBounds.self, value: .bounds) { ["公共库": $0] }
-                Color.clear.frame(height: 64)
+                Color.clear.frame(height: 48)
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .top, spacing: 18) {
                         ForEach(agents, id: \.self) { agent in
-                            agentNode(agent).frame(minWidth: 180)
+                            compactAgent(agent, vertical: true).frame(width: 160)
                         }
                     }
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 18, alignment: .top),
-                                        GridItem(.flexible(), spacing: 18, alignment: .top)],
-                              alignment: .center, spacing: 32) {
-                        ForEach(agents, id: \.self) { agent in agentNode(agent) }
-                    }
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(agents, id: \.self) { agent in
+                            compactAgent(agent, vertical: false).frame(width: 300)
+                        }
+                    }.frame(maxWidth: 460, alignment: .trailing)
+                }
+                ForEach(agents.filter { vm.mapExpandedScopes.contains($0) }, id: \.self) { agent in
+                    expandedAgent(agent).frame(maxWidth: 700).padding(.top, 24)
                 }
                 Group {
                     if vm.mapExpandedScopes.contains("留存与兼容") {
@@ -49,19 +52,63 @@ struct SkillRelationshipMap: View {
                 .backgroundPreferenceValue(SkillGraphBounds.self) { anchors in
                     GeometryReader { geometry in
                         SkillGraphConnections(bounds: anchors.mapValues { geometry[$0] })
-                            .foregroundStyle(theme.current.accentPrimary.opacity(0.65))
+                            .foregroundStyle(theme.current.accentPrimary.opacity(0.55))
                     }.allowsHitTesting(false).accessibilityHidden(true)
                 }
         }.foregroundStyle(theme.current.textPrimary)
     }
 
-    private func agentNode(_ agent: String) -> some View {
-        node(agent, icon: agent == "CloudCLI" ? "cloud" : "terminal",
-             count: vm.libraryItems(for: agent).count,
-             subtitle: agent == "Pi" ? "公共 \(vm.publicItems.count) · 独立 \(vm.independentItems(for: agent).count)" :
-                (agent == "CloudCLI" ? "公共索引 \(vm.publicItems.count) · 独立 \(vm.independentItems(for: agent).count)" :
-                    (agent == "OpenCodeCLI" ? "云端独立技能" : "独立技能")))
+    private func agentSubtitle(_ agent: String) -> String {
+        if agent == "Pi" { return "公共 \(vm.publicItems.count) · 独立 \(vm.independentItems(for: agent).count)" }
+        if agent == "CloudCLI" { return "公共 \(vm.publicItems.count) · 独立 \(vm.independentItems(for: agent).count)" }
+        return agent == "OpenCodeCLI" ? "云端技能" : "独立技能"
+    }
+
+    private func compactAgent(_ agent: String, vertical: Bool) -> some View {
+        let open = vm.mapExpandedScopes.contains(agent)
+        return Button {
+            if open { vm.mapExpandedScopes.remove(agent) } else { vm.mapExpandedScopes.insert(agent) }
+        } label: {
+            Group {
+                if vertical {
+                    VStack(spacing: 9) {
+                        Image(systemName: agent == "CloudCLI" ? "cloud" : "terminal")
+                            .dboardFont(size: 22).foregroundStyle(theme.current.accentPrimary)
+                        HStack(spacing: 6) {
+                            Text(agent).dboardFont(size: 13, weight: .semibold)
+                            Text("\(vm.libraryItems(for: agent).count)").dboardFont(size: 11).monospacedDigit()
+                                .foregroundStyle(theme.current.textSecondary)
+                            Image(systemName: open ? "chevron.up" : "chevron.down")
+                                .dboardFont(size: 9).foregroundStyle(theme.current.textSecondary)
+                        }
+                        Text(agentSubtitle(agent)).dboardFont(size: 10).foregroundStyle(theme.current.textSecondary)
+                    }.frame(maxWidth: .infinity).frame(height: 96)
+                } else {
+                    HStack(spacing: 12) {
+                        Image(systemName: agent == "CloudCLI" ? "cloud" : "terminal")
+                            .dboardFont(size: 20).foregroundStyle(theme.current.accentPrimary)
+                        Text(agent).dboardFont(size: 13, weight: .semibold)
+                        Spacer()
+                        Text("\(vm.libraryItems(for: agent).count)").dboardFont(size: 11).monospacedDigit()
+                            .foregroundStyle(theme.current.textSecondary)
+                        Image(systemName: open ? "chevron.up" : "chevron.down")
+                            .dboardFont(size: 9).foregroundStyle(theme.current.textSecondary)
+                    }.padding(.horizontal, 14).frame(height: 54)
+                }
+            }
+            .background(open ? theme.current.accentPrimary.opacity(0.08) : theme.current.cardFill.opacity(0.25),
+                        in: RoundedRectangle(cornerRadius: 10))
+            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(
+                open ? theme.current.accentPrimary.opacity(0.5) : theme.current.separator.opacity(0.6), lineWidth: 1) }
+            .contentShape(RoundedRectangle(cornerRadius: 10))
+        }.buttonStyle(.plain)
+            .accessibilityLabel(agent + (open ? "，收起技能" : "，展开技能"))
             .anchorPreference(key: SkillGraphBounds.self, value: .bounds) { [agent: $0] }
+    }
+
+    private func expandedAgent(_ agent: String) -> some View {
+        node(agent, icon: agent == "CloudCLI" ? "cloud" : "terminal",
+             count: vm.libraryItems(for: agent).count, subtitle: agentSubtitle(agent))
     }
 
     private func node(_ scope: String, icon: String, count: Int, subtitle: String) -> some View {
@@ -80,8 +127,10 @@ struct SkillRelationshipMap: View {
                             Text("\(count)").dboardFont(size: 12).monospacedDigit()
                                 .foregroundStyle(theme.current.textSecondary)
                         }
-                        Text(subtitle).dboardFont(size: 11).foregroundStyle(theme.current.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        if !subtitle.isEmpty {
+                            Text(subtitle).dboardFont(size: 11).foregroundStyle(theme.current.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     Spacer(minLength: 8)
                     Image(systemName: open ? "chevron.up" : "chevron.down")
@@ -181,31 +230,33 @@ private struct SkillGraphConnections: View {
     let bounds: [String: CGRect]
     var body: some View {
         if let root = bounds["公共库"] {
-            let leaves = bounds.filter { $0.key != "公共库" }.map(\.value)
-            let firstRowY = leaves.map(\.minY).min() ?? root.maxY
-            let branchY = root.maxY + 28
-            let origin = CGPoint(x: root.midX, y: root.maxY)
-            ZStack(alignment: .topLeading) {
-                Path { path in
+            let leaves = bounds.filter { $0.key != "公共库" }.map(\.value).sorted { $0.minX < $1.minX }
+            let verticalTree = (leaves.map(\.minY).max() ?? 0) - (leaves.map(\.minY).min() ?? 0) > 10
+            Path { path in
+                let junction = root.maxY + 24
+                path.move(to: CGPoint(x: root.midX, y: root.maxY))
+                path.addLine(to: CGPoint(x: root.midX, y: junction))
+                if verticalTree, let first = leaves.first {
+                    let trunk = first.minX - 24
+                    path.addQuadCurve(to: CGPoint(x: root.midX - 8, y: junction + 8),
+                                      control: CGPoint(x: root.midX, y: junction + 8))
+                    path.addLine(to: CGPoint(x: trunk + 8, y: junction + 8))
+                    path.addQuadCurve(to: CGPoint(x: trunk, y: junction + 16),
+                                      control: CGPoint(x: trunk, y: junction + 8))
+                    path.addLine(to: CGPoint(x: trunk, y: leaves.map(\.midY).max() ?? junction))
                     for leaf in leaves {
-                        path.move(to: origin)
-                        path.addLine(to: CGPoint(x: root.midX, y: branchY))
-                        if leaf.minY > firstRowY + 10 {
-                            let outerX = leaf.midX < root.midX ? leaf.minX - 14 : leaf.maxX + 14
-                            path.addLine(to: CGPoint(x: outerX, y: branchY))
-                            path.addLine(to: CGPoint(x: outerX, y: leaf.minY - 16))
-                            path.addLine(to: CGPoint(x: leaf.midX, y: leaf.minY - 16))
-                        } else {
-                            path.addLine(to: CGPoint(x: leaf.midX, y: branchY))
-                        }
+                        path.move(to: CGPoint(x: trunk, y: leaf.midY))
+                        path.addLine(to: CGPoint(x: leaf.minX, y: leaf.midY))
+                    }
+                } else if let first = leaves.first, let last = leaves.last {
+                    path.move(to: CGPoint(x: first.midX, y: junction))
+                    path.addLine(to: CGPoint(x: last.midX, y: junction))
+                    for leaf in leaves {
+                        path.move(to: CGPoint(x: leaf.midX, y: junction))
                         path.addLine(to: CGPoint(x: leaf.midX, y: leaf.minY))
                     }
-                }.stroke(style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
-                Circle().frame(width: 7, height: 7).position(origin)
-                ForEach(Array(leaves.enumerated()), id: \.offset) { _, leaf in
-                    Circle().frame(width: 7, height: 7).position(x: leaf.midX, y: leaf.minY)
                 }
-            }
+            }.stroke(style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
         }
     }
 }
