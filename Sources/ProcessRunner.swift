@@ -48,11 +48,13 @@ enum ProcessRunner {
     }
 
     static func run(_ executable: String, arguments: [String], environment: [String: String]? = nil,
-                    timeout: TimeInterval = 60) -> CommandResult {
+                    timeout: TimeInterval = 60, standardInput: Data? = nil) -> CommandResult {
         let process = Process(), out = Pipe(), err = Pipe()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments; process.environment = environment
         process.standardOutput = out; process.standardError = err
+        let input = standardInput.map { _ in Pipe() }
+        if let input { process.standardInput = input }
         let exited = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in exited.signal() }
         do { try process.run() }
@@ -63,6 +65,13 @@ enum ProcessRunner {
             DispatchQueue.global(qos: .utility).async {
                 defer { try? handle.close(); group.leave() }
                 while let chunk = try? handle.read(upToCount: 65_536), !chunk.isEmpty { buffer.append(chunk) }
+            }
+        }
+        if let input, let standardInput {
+            group.enter()
+            DispatchQueue.global(qos: .utility).async {
+                defer { try? input.fileHandleForWriting.close(); group.leave() }
+                try? input.fileHandleForWriting.write(contentsOf: standardInput)
             }
         }
         let timedOut = exited.wait(timeout: .now() + timeout) == .timedOut

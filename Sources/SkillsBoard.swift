@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import Foundation
+import Combine
 
 // MARK: - 本地技能库：分类、收藏、用途备注与安装来源。
 // 面板只保存自己的组织信息，不改写 SKILL.md 或推断技能质量。
@@ -62,7 +63,10 @@ struct SkillItem: Identifiable {
     /// 文件留在原地，但 Codex 不加载。对 readOnly 的 Codex/插件资产也能用，
     /// 且能扛住同步工具把文件重新生成回来（归档式移动会被重建，这个不会）。
     var codexDisabled: Bool = false
-    var id: String { name.isEmpty ? dir : name }
+    var identityOverride: String?
+    var remoteMachine: String?
+    var remoteDocument: String?
+    var id: String { identityOverride ?? (name.isEmpty ? dir : name) }
 
     var refCount: Int { hardRefs.count }
     var isHub: Bool { hardRefs.count >= 2 }
@@ -81,11 +85,21 @@ final class SkillsViewModel: ObservableObject {
     @Published private(set) var personalNotes: [String: String] = [:]
     private let libraryURL: URL?
     private let categoryURL: URL?
+    private let usageStore: SkillUsageStore?
+    private var usageSubscription: AnyCancellable?
+    @Published var usageSnapshot = SkillUsageSnapshot()
 
     init(libraryURL: URL? = SkillLibraryMetadata.defaultURL,
          categoryURL: URL? = URL(fileURLWithPath: SkillsViewModel.overrideFile)) {
         self.libraryURL = libraryURL
         self.categoryURL = categoryURL
+        self.usageStore = libraryURL == nil ? nil : SkillUsageStore.shared
+        if let usageStore {
+            usageSnapshot = usageStore.snapshot
+            usageSubscription = usageStore.$snapshot.dropFirst().sink { [weak self] snapshot in
+                self?.applyUsageSnapshot(snapshot)
+            }
+        }
         guard let libraryURL, let data = try? Data(contentsOf: libraryURL),
               let metadata = try? JSONDecoder().decode(SkillLibraryMetadata.self, from: data) else { return }
         favorites = metadata.favorites
@@ -131,14 +145,13 @@ final class SkillsViewModel: ObservableObject {
     @Published var mapExpandedCategories: Set<String> = []
     @Published var mapSelectionScope: String?
     func mapSkills(for scope: String, category: String) -> [SkillItem] {
-        let base = scope == "公共库" || scope == "CloudCLI" ? publicItems
-            : (scope == "留存与兼容" ? assetItems : independentItems(for: scope))
+        let base = libraryItems(for: scope)
         return base.filter { $0.category == category }.sorted {
             $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
         }
     }
     func selectMapSkill(_ item: SkillItem, scope: String) {
-        selectLibrary(scope == "CloudCLI" ? "公共库" : scope)
+        selectLibrary(scope)
         categoryFilter = "全部"
         search = ""; sourceFilter = "全部来源"; favoritesOnly = false
         mapSelectionScope = scope
@@ -406,16 +419,22 @@ final class SkillsViewModel: ObservableObject {
 
     var currentItems: [SkillItem] { items.filter(isCurrentManaged) }
     var assetItems: [SkillItem] { items.filter { !isCurrentManaged($0) } }
+    func libraryItems(for scope: String) -> [SkillItem] {
+        if scope == "公共库" { return publicItems }
+        if scope == "CloudCLI" || scope == "Pi" { return publicItems + independentItems(for: scope) }
+        if scope == "留存与兼容" { return assetItems }
+        return independentItems(for: scope)
+    }
     var scopedItems: [SkillItem] {
         let base: [SkillItem]
         if showAssetLibrary { base = assetItems }
         else if libraryScope == "公共库" { base = publicItems }
         else if libraryScope == "全部技能" { base = currentItems }
-        else { base = independentItems(for: libraryScope) }
+        else { base = libraryItems(for: libraryScope) }
         return favoritesOnly ? base.filter { favorites.contains($0.id) } : base
     }
     var publicItems: [SkillItem] { currentItems.filter(\.publicMember) }
-    static let agentOrder = ["Qwen", "Codex", "Qoder CN"]
+    static let agentOrder = ["Qwen", "Pi", "CloudCLI", "OpenCodeCLI", "Qoder CN"]
     func independentItems(for agent: String) -> [SkillItem] {
         currentItems.filter { !$0.publicMember && $0.agentSources.contains { $0 == agent || $0.hasPrefix(agent + " ") } }
     }
@@ -525,11 +544,13 @@ final class SkillsViewModel: ObservableObject {
     }
 
     func refreshIfNeeded() {
+        usageStore?.refresh()
         if let lastScan, Date().timeIntervalSince(lastScan) < 60 { return }
         scan()
     }
 
     func scan() {
+        usageStore?.refresh()
         guard !loading else { return }
         loading = true
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -545,10 +566,39 @@ final class SkillsViewModel: ObservableObject {
                     m.category = self.overrides[m.categoryStorageKey] ?? m.catalogCategory ?? Self.categorize(m.dir)
                     return m
                 }
+                self.mergeRemoteSkills()
                 self.loading = false
                 self.lastScan = Date()
             }
         }
+    }
+
+    func applyUsageSnapshot(_ snapshot: SkillUsageSnapshot) {
+        usageSnapshot = snapshot
+        mergeRemoteSkills()
+    }
+
+    private func mergeRemoteSkills() {
+        var next = items.filter { $0.remoteMachine == nil }
+        for agent in ["CloudCLI", "OpenCodeCLI"] {
+            for descriptor in usageSnapshot.agent(agent).skills {
+                let filePath = descriptor.path.hasSuffix("/SKILL.md")
+                    ? String(descriptor.path.dropLast("/SKILL.md".count)) : descriptor.path
+                var item = SkillItem(dir: descriptor.name, path: filePath, name: descriptor.name,
+                                     desc: descriptor.description, readOnly: true)
+                item.identityOverride = agent + "::" + descriptor.name
+                item.remoteMachine = agent == "CloudCLI" ? "cloudcli" : "opencodecli"
+                item.remoteDocument = descriptor.content
+                item.sources = [agent]
+                item.installations = [SkillInstallation(source: agent + " 云端", path: filePath)]
+                item.category = next.first { $0.publicMember && ($0.dir == descriptor.name || $0.name == descriptor.name) }?.category ?? descriptor.category
+                item.catalogCategory = item.category
+                next.append(item)
+            }
+        }
+        if next.map(\.id) != items.map(\.id) || next.contains(where: { item in
+            item.remoteMachine != nil && items.first(where: { $0.id == item.id })?.desc != item.desc || items.first(where: { $0.id == item.id })?.path != item.path || items.first(where: { $0.id == item.id })?.category != item.category
+        }) { items = next }
     }
 
     // MARK: 扫描
@@ -582,22 +632,9 @@ final class SkillsViewModel: ObservableObject {
         }
         addRoot(NSHomeDirectory() + "/.skills/skills", source: "公共库", readOnly: true)
         addRoot(NSHomeDirectory() + "/.qwen/skills", source: "Qwen", readOnly: true)
-        addRoot(codexRoot, source: "Codex", readOnly: true)
+        addRoot(NSHomeDirectory() + "/.pi/agent/skills", source: "Pi", readOnly: true)
         addRoot(agentsRoot, source: "共享", readOnly: true)
         addRoot(qoderCNRoot, source: "Qoder CN", readOnly: true)
-        addNestedSkills(codexRoot + "/.system", source: "Codex 系统")
-        // 插件缓存只展示每个插件的最新版本文件，避免旧版本淹没技能库。
-        let pluginRoot = NSHomeDirectory() + "/.codex/plugins/cache"
-        for marketplace in (try? fm.contentsOfDirectory(atPath: pluginRoot)) ?? [] {
-            let marketPath = pluginRoot + "/" + marketplace
-            for plugin in (try? fm.contentsOfDirectory(atPath: marketPath)) ?? [] {
-                let path = marketPath + "/" + plugin
-                let versions = ((try? fm.contentsOfDirectory(atPath: path)) ?? []).filter { isDir(path + "/" + $0) }
-                if let latest = versions.sorted(by: versionLess).last {
-                    addNestedSkills(path + "/" + latest, source: "Codex 插件")
-                }
-            }
-        }
         // Qoder CN 企业插件（如 Luban）只扫最新版本: 旧版本目录是升级残留,
         // 内容与最新版几乎一致, 全扫只会给同名卡片制造重复安装噪音。
         if let plugins = try? fm.contentsOfDirectory(atPath: qoderCNLubanRoot) {

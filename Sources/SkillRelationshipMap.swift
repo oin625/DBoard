@@ -6,7 +6,7 @@ struct SkillRelationshipMap: View {
     @EnvironmentObject private var theme: ThemeManager
     @FocusState private var focusedSkill: String?
 
-    private let agents = ["Qwen", "CloudCLI", "Codex", "Qoder CN"]
+    private let agents = ["Qwen", "Pi", "CloudCLI", "OpenCodeCLI", "Qoder CN"]
 
     var body: some View {
         ScrollView {
@@ -19,7 +19,7 @@ struct SkillRelationshipMap: View {
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .top, spacing: 18) {
                         ForEach(agents, id: \.self) { agent in
-                            agentNode(agent).frame(minWidth: 210)
+                            agentNode(agent).frame(minWidth: 180)
                         }
                     }
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 18, alignment: .top),
@@ -57,8 +57,10 @@ struct SkillRelationshipMap: View {
 
     private func agentNode(_ agent: String) -> some View {
         node(agent, icon: agent == "CloudCLI" ? "cloud" : "terminal",
-             count: agent == "CloudCLI" ? vm.publicItems.count : vm.independentItems(for: agent).count,
-             subtitle: agent == "CloudCLI" ? "公共索引接入" : "独立技能")
+             count: vm.libraryItems(for: agent).count,
+             subtitle: agent == "Pi" ? "公共 \(vm.publicItems.count) · 独立 \(vm.independentItems(for: agent).count)" :
+                (agent == "CloudCLI" ? "公共索引 \(vm.publicItems.count) · 独立 \(vm.independentItems(for: agent).count)" :
+                    (agent == "OpenCodeCLI" ? "云端独立技能" : "独立技能")))
             .anchorPreference(key: SkillGraphBounds.self, value: .bounds) { [agent: $0] }
     }
 
@@ -74,7 +76,7 @@ struct SkillRelationshipMap: View {
                         .frame(width: 30)
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 8) {
-                            Text(scope).dboardFont(size: 15, weight: .semibold)
+                            Text(scope).dboardFont(size: 15, weight: .semibold).lineLimit(1).minimumScaleFactor(0.85)
                             Text("\(count)").dboardFont(size: 12).monospacedDigit()
                                 .foregroundStyle(theme.current.textSecondary)
                         }
@@ -91,7 +93,7 @@ struct SkillRelationshipMap: View {
                 Divider().padding(.horizontal, 16)
                 VStack(alignment: .leading, spacing: 3) {
                     if count == 0 {
-                        Text("没有独立技能，旧入口可在留存中查看")
+                        Text(scope == "OpenCodeCLI" ? (vm.usageSnapshot.agent(scope).error ?? "云端目录尚未同步") : "没有独立技能")
                             .dboardFont(size: 11).foregroundStyle(theme.current.textSecondary).padding(8)
                     } else {
                         let categories = vm.categoryCounts(for: scope)
@@ -146,6 +148,7 @@ struct SkillRelationshipMap: View {
                             .fixedSize(horizontal: false, vertical: true)
                         Text(item.libraryDescription).dboardFont(size: 11)
                             .foregroundStyle(theme.current.textSecondary).lineLimit(2)
+                        SkillUsageBadges(item: item, agent: ["公共库", "留存与兼容"].contains(scope) ? nil : scope)
                     }
                     Spacer(minLength: 4)
                     Image(systemName: selected ? "checkmark.circle.fill" : "doc.text")

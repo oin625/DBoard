@@ -319,6 +319,7 @@ final class SkillLibraryTests: XCTestCase {
         ]
         if ProcessInfo.processInfo.environment["DBOARD_REAL_SKILLS"] == "1" {
             vm.items = SkillsViewModel.performScan()
+            vm.applyUsageSnapshot(SkillUsageStore.shared.snapshot)
             vm.selectLibrary("公共库")
         }
         vm.toggleFavorite(vm.items[0])

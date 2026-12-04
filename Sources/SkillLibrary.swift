@@ -33,6 +33,9 @@ extension SkillItem {
     }
 
     func invocation(at selectedPath: String? = nil) -> String {
+        if remoteMachine != nil && path == "<built-in>" {
+            return "请调用 Skill \(displayName)，并按其说明执行。\n\n我的任务：\n"
+        }
         let entry = (selectedPath ?? path) + "/SKILL.md"
         return "请阅读并按以下 Skill 的说明执行：\n\(entry)\n\n我的任务：\n"
     }

@@ -185,7 +185,7 @@ struct SkillsBoardView: View {
                 Text("Agent 独立技能").dboardFont(size: 11, weight: .medium)
                     .foregroundStyle(theme.current.textSecondary).padding(.horizontal, 10).padding(.top, 14)
                 ForEach(SkillsViewModel.agentOrder, id: \.self) { agent in
-                    sideButton(agent, icon: "terminal", count: vm.independentItems(for: agent).count,
+                    sideButton(agent, icon: "terminal", count: vm.libraryItems(for: agent).count,
                         selected: !vm.showAssetLibrary && vm.libraryScope == agent) {
                             vm.selectLibrary(agent)
                         }
@@ -381,6 +381,7 @@ struct SkillsBoardView: View {
                     .dboardFont(size: 12).lineSpacing(3)
                     .foregroundStyle(theme.current.textSecondary).lineLimit(2).padding(.trailing, 24)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
+                SkillUsageBadges(item: item, agent: ["公共库", "全部技能", "留存与兼容"].contains(vm.libraryScope) ? nil : vm.libraryScope)
             }.padding(.horizontal, 12).padding(.vertical, 10)
                 .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
                 .background(isSelected ? theme.current.accentPrimary.opacity(0.09) : Color.clear,
@@ -409,8 +410,10 @@ struct SkillsBoardView: View {
             .contextMenu {
                 Button(vm.favorites.contains(item.id) ? "取消常用" : "设为常用") { vm.toggleFavorite(item) }
                 Button("复制调用") { vm.copyInvocation(item) }
-                Button("打开 SKILL.md") { vm.openSkillMD(item) }
-                Button("在 Finder 中查看") { vm.revealInFinder(item) }
+                if item.remoteMachine == nil {
+                    Button("打开 SKILL.md") { vm.openSkillMD(item) }
+                    Button("在 Finder 中查看") { vm.revealInFinder(item) }
+                }
                 Menu("移入分类") {
                     ForEach(vm.assignableCategories, id: \.self) { category in
                         Button(category) { vm.assign(item, to: category) }
@@ -501,6 +504,7 @@ HStack(spacing: 8) {
                                 .buttonStyle(DBoardPlainButtonStyle()).dboardFont(size: 11).foregroundStyle(theme.current.accentPrimary)
                         }
                     }
+                    SkillUsageDetail(item: item)
                     noteSection
                     HStack {
                         caption("分类")
@@ -557,8 +561,14 @@ HStack(spacing: 8) {
         .task(id: path) {
             reading = true; document = ""; documentError = ""
             let location = path + "/SKILL.md"
+            let machine = item.remoteMachine
+            let cachedDocument = item.remoteDocument
             let result = await Task.detached(priority: .userInitiated) { () -> Result<String, Error> in
-                Result { try String(contentsOfFile: location, encoding: .utf8) }
+                if let cachedDocument { return .success(cachedDocument) }
+                if let machine {
+                    return SkillRemoteDocument.read(location: location, machine: machine)
+                }
+                return Result { try String(contentsOfFile: location, encoding: .utf8) }
             }.value
             guard !Task.isCancelled else { return }
             switch result {
@@ -609,7 +619,7 @@ HStack(spacing: 8) {
 
     private var fileSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            caption("文件位置")
+            caption(item.remoteMachine == nil ? "文件位置" : "云端文件位置")
             if item.availableInstallations.count > 1 {
                 Picker("查看来源", selection: Binding(get: { path }, set: { selectedPath = $0 })) {
                     ForEach(item.availableInstallations) { installation in
@@ -618,19 +628,23 @@ HStack(spacing: 8) {
                     }
                 }.labelsHidden().dboardFont(size: 11)
             }
-            Text((path + "/SKILL.md").replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+            Text((path == "<built-in>" ? "OpenCode 内置技能" : (path + "/SKILL.md")).replacingOccurrences(of: NSHomeDirectory(), with: "~"))
                 .dboardFont(size: 11).foregroundStyle(theme.current.textSecondary)
                 .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
-                Button("打开文件") { NSWorkspace.shared.open(URL(fileURLWithPath: path + "/SKILL.md")) }
-                    .buttonStyle(.bordered)
-                Button("Finder") { NSWorkspace.shared.selectFile(path + "/SKILL.md", inFileViewerRootedAtPath: path) }
-                    .buttonStyle(.bordered)
-                Button("复制路径") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(path + "/SKILL.md", forType: .string)
-                    vm.actionMsg = "已复制文件路径"
-                }.buttonStyle(.bordered)
+                if item.remoteMachine == nil {
+                    Button("打开文件") { NSWorkspace.shared.open(URL(fileURLWithPath: path + "/SKILL.md")) }
+                        .buttonStyle(.bordered)
+                    Button("Finder") { NSWorkspace.shared.selectFile(path + "/SKILL.md", inFileViewerRootedAtPath: path) }
+                        .buttonStyle(.bordered)
+                }
+                if path != "<built-in>" {
+                    Button("复制路径") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(path + "/SKILL.md", forType: .string)
+                        vm.actionMsg = "已复制文件路径"
+                    }.buttonStyle(.bordered)
+                }
             }.dboardFont(size: 11).controlSize(.small)
         }
     }
