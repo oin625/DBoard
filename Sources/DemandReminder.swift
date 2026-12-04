@@ -60,6 +60,9 @@ struct DemandReminderView: View {
     @EnvironmentObject var theme: ThemeManager
     @EnvironmentObject var fm: FontManager
     let item: DItem
+    var displayLines = 1
+    var fontSize: CGFloat = 12
+    var showsPencil = false
     @State private var editing = false
     @FocusState private var focused: Bool
 
@@ -72,12 +75,13 @@ struct DemandReminderView: View {
                     get: { text }, set: { vm.editReminder(item, text: $0) }),
                     prompt: Text("写一句进展提醒…").foregroundStyle(theme.current.textMuted))
                     .textFieldStyle(.plain)
-                    .font(fm.font(12))
+                    .font(fm.font(fontSize))
                     .foregroundStyle(DemandReminder.color)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
                     .focused($focused)
                     .accessibilityLabel(item.id + " 进展提醒")
+                    .accessibilityIdentifier("demand-reminder-input-" + item.id)
                     .onAppear { focused = true }
                     .onSubmit { finishEditing() }
                     .onExitCommand { finishEditing() }
@@ -85,21 +89,27 @@ struct DemandReminderView: View {
                     .background(InlineEditClickBoundary(onOutsideClick: finishEditing))
             } else {
                 Button { editing = true } label: {
-                    Text(text.isEmpty ? "写一句进展提醒…" : text)
-                        .font(fm.font(12))
-                        .foregroundStyle(text.isEmpty ? theme.current.textMuted : DemandReminder.color)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
-                        .contentShape(Rectangle())
+                    HStack(spacing: 5) {
+                        if showsPencil { Image(systemName: "pencil").dboardFont(size: 11).accessibilityHidden(true) }
+                        Text(text.isEmpty ? "写一句进展提醒…" : text)
+                            .font(fm.font(fontSize))
+                            .lineLimit(displayLines)
+                    }
+                    .foregroundStyle(text.isEmpty ? theme.current.textSecondary : DemandReminder.color)
+                    .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
                 .demandButtonStyle(.plain)
+                .help(text.isEmpty ? "添加进展提醒" : text)
                 .accessibilityLabel(item.id + " 进展提醒，点击编辑")
+                .accessibilityIdentifier("demand-reminder-edit-" + item.id)
             }
         }
         .onDisappear { finishEditing() }
     }
 
     private func finishEditing() {
+        guard editing else { return }
         editing = false
         focused = false
         vm.saveReminder(item.id)

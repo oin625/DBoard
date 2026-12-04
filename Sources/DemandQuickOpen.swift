@@ -260,8 +260,16 @@ struct DemandQuickOpenView: View {
 
     private func hero(_ entry: DemandQuickOpenEntry) -> some View {
         let accent: Color = entry.item.isIncident ? .orange : theme.current.accentPrimary
-        return Button { open(entry) } label: {
-            VStack(alignment: .leading, spacing: 13) {
+        return ZStack {
+            Button { open(entry) } label: {
+                Rectangle().fill(.clear).contentShape(RoundedRectangle(cornerRadius: 23))
+            }
+            .buttonStyle(DBoardPlainButtonStyle())
+            .overlay { pointerArea(for: entry) }
+            .accessibilityIdentifier("quick-open-card-" + entry.id)
+            .accessibilityLabel(entry.id + " " + entry.item.displayTitle + "，回车打开详情")
+
+            VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text(entry.id).font(.system(size: 11, weight: .medium, design: .monospaced))
                         .foregroundStyle(.secondary)
@@ -269,29 +277,31 @@ struct DemandQuickOpenView: View {
                     Text(entry.item.demandStatusLabel).dboardFont(size: 10, weight: .medium)
                         .foregroundStyle(accent).padding(.horizontal, 8).padding(.vertical, 4)
                         .background(accent.opacity(0.075), in: Capsule())
-                }
+                }.allowsHitTesting(false)
                 Text(entry.item.displayTitle).dboardFont(size: 25, weight: .semibold)
                     .tracking(-0.5).foregroundStyle(.primary).lineLimit(3)
                     .frame(maxWidth: .infinity, alignment: .leading).layoutPriority(2)
-                if !entry.item.reminder.trimmed.isEmpty {
-                    Text(entry.item.reminder).dboardFont(size: 14, weight: .medium)
-                        .foregroundStyle(accent).lineLimit(2).layoutPriority(1)
-                } else if entry.item.isIncident, let stage = entry.item.execution?.stage {
-                    Text(stage.label).dboardFont(size: 12).foregroundStyle(accent).lineLimit(2)
-                }
-                if let latest = entry.item.milestones.last, !latest.summary.trimmed.isEmpty {
-                    VStack(alignment: .leading, spacing: 7) {
-                        HStack(spacing: 7) {
-                            Text("最近进展").fontWeight(.medium)
-                            Text(latest.date)
-                        }.dboardFont(size: 10).foregroundStyle(.tertiary)
-                        Text(latest.summary).dboardFont(size: 12).foregroundStyle(.secondary)
+                    .allowsHitTesting(false)
+                DemandReminderView(item: entry.item, displayLines: 2, fontSize: 14, showsPencil: true)
+                    .layoutPriority(1)
+                Group {
+                    if entry.item.reminder.trimmed.isEmpty, entry.item.isIncident, let stage = entry.item.execution?.stage {
+                        Text(stage.label).dboardFont(size: 12).foregroundStyle(accent).lineLimit(1)
+                    }
+                    if let latest = entry.item.milestones.last, !latest.summary.trimmed.isEmpty {
+                        VStack(alignment: .leading, spacing: 7) {
+                            HStack(spacing: 7) {
+                                Text("最近进展").fontWeight(.medium)
+                                Text(latest.date)
+                            }.dboardFont(size: 10).foregroundStyle(.tertiary)
+                            Text(latest.summary).dboardFont(size: 12).foregroundStyle(.secondary)
+                                .lineLimit(4).lineSpacing(3)
+                        }.padding(.top, 2)
+                    } else if let description = description(for: entry.item) {
+                        Text(description).dboardFont(size: 12).foregroundStyle(.secondary)
                             .lineLimit(4).lineSpacing(3)
-                    }.padding(.top, 2)
-                } else if let description = description(for: entry.item) {
-                    Text(description).dboardFont(size: 12).foregroundStyle(.secondary)
-                        .lineLimit(4).lineSpacing(3)
-                }
+                    }
+                }.allowsHitTesting(false)
                 Spacer(minLength: 8)
                 HStack {
                     Text(entry.item.project.isEmpty ? entry.item.kind.rawValue : entry.item.project)
@@ -299,15 +309,11 @@ struct DemandQuickOpenView: View {
                     Spacer()
                     Text("\(model.selectedIndex + 1) / \(model.entries.count)")
                         .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
-                }
-            }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .clipShape(RoundedRectangle(cornerRadius: 23))
-                .contentShape(RoundedRectangle(cornerRadius: 23))
-        }.buttonStyle(DBoardPlainButtonStyle())
-            .overlay { pointerArea(for: entry) }
+                }.allowsHitTesting(false)
+            }
+            .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .opacity(pressedID == entry.id ? 0.72 : 1)
-            .accessibilityIdentifier("quick-open-card-" + entry.id)
-            .accessibilityLabel(entry.id + " " + entry.item.displayTitle + "，回车打开详情")
+        }.clipShape(RoundedRectangle(cornerRadius: 23))
     }
 
     private func description(for item: DItem) -> String? {
@@ -473,7 +479,7 @@ final class DemandQuickOpenWindowController: NSObject, NSWindowDelegate {
         panel.delegate = self
         panel.contentView = NSHostingView(rootView: DemandQuickOpenView(model: model,
             open: { [weak self] in self?.open($0) }, close: { [weak self] in self?.close() })
-            .environmentObject(theme))
+            .environmentObject(theme).environmentObject(vm).environmentObject(FontManager.shared))
         if let surface = panel.contentView { WorkspaceNativeHitSurface.install(in: surface, cornerRadius: 23, inset: 20) }
         window = panel
         vm.$items.receive(on: RunLoop.main).sink { [weak self, weak vm] items in
@@ -503,7 +509,7 @@ final class DemandQuickOpenWindowController: NSObject, NSWindowDelegate {
     @discardableResult
     func handleKey(_ event: NSEvent) -> NSEvent? {
         guard event.window === window, window?.isVisible == true else { return event }
-        if let editor = event.window?.firstResponder as? NSTextView, editor.hasMarkedText() { return event }
+        if let editor = event.window?.firstResponder as? NSTextView, editor.isEditable { return event }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
         if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "c",
            model.scope != .all, let entry = model.selected, let vm = viewModel {

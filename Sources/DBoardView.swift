@@ -1309,8 +1309,16 @@ struct ItemCardView: View {
                             }
                         }
                 }
-                cardMeta
-                DemandReminderView(item: item)
+                if showsStickyHeader {
+                    if item.isIncident || !item.project.isEmpty { cardMeta }
+                    HStack(alignment: .center, spacing: 8) {
+                        DemandReminderView(item: item, displayLines: 2)
+                        cardTools
+                    }
+                } else {
+                    cardMeta
+                    DemandReminderView(item: item)
+                }
                 if let version = item.version {
                     Label("\(version.label) · 基于 \(version.parentID)「\(version.parentTitle)」", systemImage: "arrow.triangle.branch")
                         .dboardFont(size: 11).foregroundStyle(.secondary)
@@ -1424,7 +1432,7 @@ struct ItemCardView: View {
                         .foregroundStyle(.secondary).fixedSize()
                 }
                 if !item.project.isEmpty {
-                    Text("·").foregroundStyle(.tertiary)
+                    if !showsStickyHeader || item.isIncident { Text("·").foregroundStyle(.tertiary) }
                     Text(DemandReminder.singleLine(item.project)).dboardFont(size: 11)
                         .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
@@ -1434,23 +1442,27 @@ struct ItemCardView: View {
                         .fixedSize()
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 4) {
-                Button { vm.copyCurrentState(item.id) } label: {
-                    Label("复制现状", systemImage: "doc.on.doc").fixedSize()
-                }
-                .demandButtonStyle(WorkspaceActionStyle())
-                .accessibilityLabel("复制现状").accessibilityIdentifier("demand-copy-" + item.id)
-                Button { vm.copyReviewTask(item.id) } label: {
-                    Image(systemName: "checkmark.bubble").dboardFont(size: 12).frame(width: 28, height: 28)
-                }
-                .demandButtonStyle(.plain).foregroundStyle(.secondary)
-                .accessibilityLabel("复制代码审查").accessibilityIdentifier("demand-review-copy-" + item.id)
-                Button { vm.openDemandEditor(.prompt, item: item) } label: {
-                    Image(systemName: "wand.and.stars").dboardFont(size: 12).frame(width: 28, height: 28)
-                }
-                .demandButtonStyle(.plain).foregroundStyle(.secondary)
-                .accessibilityLabel("编辑咒言").accessibilityIdentifier("demand-prompt-" + item.id)
+            if !showsStickyHeader { cardTools }
+        }
+    }
+
+    private var cardTools: some View {
+        HStack(spacing: 4) {
+            Button { vm.copyCurrentState(item.id) } label: {
+                Label("复制现状", systemImage: "doc.on.doc").fixedSize()
             }
+            .demandButtonStyle(WorkspaceActionStyle())
+            .accessibilityLabel("复制现状").accessibilityIdentifier("demand-copy-" + item.id)
+            Button { vm.copyReviewTask(item.id) } label: {
+                Image(systemName: "checkmark.bubble").dboardFont(size: 12).frame(width: 28, height: 28)
+            }
+            .demandButtonStyle(.plain).foregroundStyle(.secondary)
+            .accessibilityLabel("复制代码审查").accessibilityIdentifier("demand-review-copy-" + item.id)
+            Button { vm.openDemandEditor(.prompt, item: item) } label: {
+                Image(systemName: "wand.and.stars").dboardFont(size: 12).frame(width: 28, height: 28)
+            }
+            .demandButtonStyle(.plain).foregroundStyle(.secondary)
+            .accessibilityLabel("编辑咒言").accessibilityIdentifier("demand-prompt-" + item.id)
         }
     }
 
