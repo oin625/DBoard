@@ -179,7 +179,7 @@ struct WorkspaceDemandDetail: View {
             if let id = vm.selectedID, let item = vm.items.first(where: { $0.id == id }) {
                 WorkspaceDemandScroll(item: item, section: vm.workspaceDemandSection,
                                       reveal: vm.workspaceDetailReveal, isolatedExpansion: true,
-                                      workspaceKeyboard: true, detach: {
+                                      workspaceKeyboard: true, fadesContent: vm.workspaceFadingDemandID == item.id, detach: {
                     vm.openWorkspaceDemandWindow(item, section: vm.workspaceDemandSection)
                 }, close: { vm.selectedID = nil })
                 .id(item.id)
@@ -201,14 +201,17 @@ struct WorkspaceDemandDetail: View {
 
 struct WorkspaceDemandScroll: View {
     @EnvironmentObject private var vm: DBoardViewModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let item: DItem
     let section: WorkspaceDemandSection
     var reveal: UUID? = nil
     let isolatedExpansion: Bool
     var workspaceKeyboard = false
+    var fadesContent = false
     var detach: (() -> Void)? = nil
     var close: (() -> Void)? = nil
     @State private var workflowJump: UUID?
+    @State private var didRevealContent = false
 
     static func keyboardActions(for item: DItem) -> [String] {
         let inline: [String]
@@ -236,11 +239,19 @@ struct WorkspaceDemandScroll: View {
                                  showsStickyHeader: isolatedExpansion)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, isolatedExpansion ? 0 : 12)
+                        .opacity(fadesContent && !reduceMotion && !didRevealContent ? 0.76 : 1)
                         .id(WorkspaceDemandSection.overview)
                 }
                 .accessibilityIdentifier("workspace-detail-scroll")
             }
             .onChange(of: reveal) { _, _ in workflowJump = nil }
+            .task {
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                withAnimation(fadesContent && !reduceMotion ? .easeOut(duration: 0.12) : nil) {
+                    didRevealContent = true
+                }
+            }
             .task(id: workflowJump ?? reveal) {
                 let jumping = workflowJump != nil
                 guard jumping || section == .workflow || reveal != nil else { return }

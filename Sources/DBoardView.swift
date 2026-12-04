@@ -103,6 +103,8 @@ final class DBoardViewModel: ObservableObject {
     private let paletteFocus = WorkspaceResponderReturn()
     @Published var selectedID: String? = nil
     @Published private(set) var workspaceDetailReveal: UUID?
+    private(set) var workspaceFadingDemandID: String?
+    private var lastWorkspaceArrowTime: TimeInterval?
     @Published private(set) var workspaceReveal: WorkspaceRowReveal?
     private var pageSelections: [WorkspacePage: String] = [:]
     private var demandSections: [String: WorkspaceDemandSection] = [:]
@@ -140,6 +142,8 @@ final class DBoardViewModel: ObservableObject {
             guard previous != current else { return }
             pageSelections[previous] = selectedID
             selectedID = pageSelections[current]
+            workspaceFadingDemandID = nil
+            lastWorkspaceArrowTime = nil
             workspaceReveal = nil
         }
     }
@@ -256,7 +260,8 @@ final class DBoardViewModel: ObservableObject {
         return demandSections[item.id] ?? DemandQuickOpenRecents.shared.section(for: item.id)
     }
 
-    func selectWorkspaceDemand(_ id: String, section: WorkspaceDemandSection = .overview) {
+    func selectWorkspaceDemand(_ id: String, section: WorkspaceDemandSection = .overview, animatesContent: Bool = true) {
+        workspaceFadingDemandID = animatesContent && selectedID != nil && selectedID != id ? id : nil
         recordDemandVisit(id, section: section)
         selectedID = id
         workspaceDetailReveal = UUID()
@@ -287,8 +292,9 @@ final class DBoardViewModel: ObservableObject {
         return (!isDefaultDemandList || workspaceInProgressExpanded) && visibleOpenDemands.contains { $0.id == id }
     }
 
-    func revealWorkspaceRow(_ id: String, focus: String? = nil) {
-        workspaceReveal = WorkspaceRowReveal(page: workspacePage ?? .overview, target: id, focus: focus)
+    func revealWorkspaceRow(_ id: String, focus: String? = nil, returningFromDetail: Bool = false) {
+        workspaceReveal = WorkspaceRowReveal(page: workspacePage ?? .overview, target: id, focus: focus,
+                                             returningFromDetail: returningFromDetail)
     }
 
     var workspaceKeyboardDemands: [DItem] {
@@ -307,10 +313,14 @@ final class DBoardViewModel: ObservableObject {
     }
 
     @discardableResult
-    func moveWorkspaceKeyboardRow(_ direction: Int, wide: Bool) -> Bool {
+    func moveWorkspaceKeyboardRow(_ direction: Int, wide: Bool, event: NSEvent) -> Bool {
         let page = workspacePage ?? .overview
         let rows = workspaceKeyboardDemands
         guard !rows.isEmpty else { return false }
+        let returning = direction == 0
+        let animatesContent = !returning && !event.isARepeat &&
+            (lastWorkspaceArrowTime.map { event.timestamp - $0 >= 0.14 } ?? true)
+        if !returning { lastWorkspaceArrowTime = event.timestamp }
         let anchor = workspaceKeyboardAnchor.flatMap { $0.page == page ? $0 : nil }
         let index: Int
         if let selectedID, let current = rows.firstIndex(where: { $0.id == selectedID }) {
@@ -325,13 +335,13 @@ final class DBoardViewModel: ObservableObject {
         if wide {
             let section: WorkspaceDemandSection = page == .overview ? .workflow : .overview
             if selectedID != item.id || workspaceDemandSection != section {
-                selectWorkspaceDemand(item.id, section: section)
+                selectWorkspaceDemand(item.id, section: section, animatesContent: animatesContent)
             }
         } else { selectedID = item.id }
         rememberWorkspaceKeyboardRow(item.id)
         let focus = page == .overview ? "workspace-waiting-" + item.id :
             (wide ? "workspace-demand-open-" : "demand-list-toggle-") + item.id
-        revealWorkspaceRow(page == .overview ? focus : item.id, focus: focus)
+        revealWorkspaceRow(page == .overview ? focus : item.id, focus: focus, returningFromDetail: returning)
         return true
     }
 
@@ -673,7 +683,15 @@ struct WorkspaceRowReveal: Equatable {
     let page: WorkspacePage
     let target: String
     var focus: String? = nil
+    var returningFromDetail = false
     private let request = UUID()
+
+    @discardableResult
+    func focusRow(in window: NSWindow) -> Bool {
+        guard let focus else { return false }
+        return DemandWindowKeyboardNavigation.focusControl(identifier: focus, in: window, workspaceOnly: true,
+                                                           emphasizesReturn: returningFromDetail)
+    }
 }
 
 struct DBoardRootView: View {
@@ -929,10 +947,14 @@ struct DBoardRootView: View {
             (action?.keyboardIdentifier.hasPrefix("workspace-detail-") == true ||
              action?.keyboardIdentifier.hasPrefix("integration-") == true)
         if mods.isEmpty && [UInt16(125), 126].contains(event.keyCode), !(responder is NSControl),
-           vm.moveWorkspaceKeyboardRow(event.keyCode == 125 ? 1 : -1, wide: wideWorkspace) { return nil }
+           vm.moveWorkspaceKeyboardRow(event.keyCode == 125 ? 1 : -1, wide: wideWorkspace, event: event) { return nil }
         if inDetail && ((mods.isEmpty && event.keyCode == 53) || (mods == .shift && event.keyCode == 48)) {
-            event.window?.makeFirstResponder(nil)
-            _ = vm.moveWorkspaceKeyboardRow(0, wide: wideWorkspace)
+            if vm.moveWorkspaceKeyboardRow(0, wide: wideWorkspace, event: event),
+               let reveal = vm.workspaceReveal, let window = event.window, reveal.focusRow(in: window) {
+                vm.consumeWorkspaceReveal(reveal)
+            } else {
+                event.window?.makeFirstResponder(nil)
+            }
             return nil
         }
         if let id = vm.selectedID, let item = vm.workspaceKeyboardDemands.first(where: { $0.id == id }) {
@@ -1008,9 +1030,14 @@ struct WorkspacePageScroll<Content: View>: View {
                 await Task.yield()
                 guard !Task.isCancelled, (vm.workspacePage ?? .overview) == page else { return }
                 if let reveal, vm.workspaceReveal == reveal {
-                    proxy.scrollTo(reveal.target, anchor: reveal.focus == nil ? .top : nil)
-                    if let focus = reveal.focus, let windowNumber, let window = NSApp.window(withWindowNumber: windowNumber) {
-                        DemandWindowKeyboardNavigation.focusControl(identifier: focus, in: window, workspaceOnly: true)
+                    let window = windowNumber.flatMap { NSApp.window(withWindowNumber: $0) }
+                    if window.map({ reveal.focusRow(in: $0) }) != true {
+                        proxy.scrollTo(reveal.target, anchor: reveal.focus == nil ? .top : nil)
+                        if let window, reveal.focus != nil {
+                            await Task.yield()
+                            guard !Task.isCancelled, vm.workspaceReveal == reveal else { return }
+                            reveal.focusRow(in: window)
+                        }
                     }
                     vm.consumeWorkspaceReveal(reveal)
                 } else if !restoredOffset, remembersOffset, let offset = vm.workspaceOffsets[page], offset > 0 {

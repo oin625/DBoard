@@ -234,6 +234,7 @@ final class DemandKeyboardActionView: NSView {
         ringHide = nil
         hasFocus = false
         ringVisible = false
+        layer?.removeAnimation(forKey: "workspace-return-focus")
         updateRing()
         return true
     }
@@ -281,6 +282,16 @@ final class DemandKeyboardActionView: NSView {
         }
         ringHide = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.focusRingIdleDelay, execute: work)
+    }
+
+    func emphasizeReturnFocus() {
+        guard workspaceControl, hasFocus, let layer, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let emphasis = CABasicAnimation(keyPath: "borderWidth")
+        emphasis.fromValue = 3.5
+        emphasis.toValue = layer.borderWidth
+        emphasis.duration = 0.16
+        emphasis.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        layer.add(emphasis, forKey: "workspace-return-focus")
     }
 
     private func updateRing(animated: Bool = false) {

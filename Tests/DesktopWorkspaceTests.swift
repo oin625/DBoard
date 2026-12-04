@@ -88,19 +88,26 @@ final class DesktopWorkspaceTests: XCTestCase {
         XCTAssertNotNil(control("integration-pass-D102"))
         XCTAssertNil(control("integration-confirm-started-D101"))
 
-        func press(_ code: UInt16) throws {
+        func press(_ code: UInt16, at timestamp: TimeInterval = 0, repeating: Bool = false) throws {
             let modifiers: NSEvent.ModifierFlags = [125, 126].contains(code) ? [.numericPad, .function] : []
             let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
-                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "",
-                charactersIgnoringModifiers: "", isARepeat: false, keyCode: code))
+                timestamp: timestamp, windowNumber: window.windowNumber, context: nil, characters: "",
+                charactersIgnoringModifiers: "", isARepeat: repeating, keyCode: code))
             XCTAssertNil(DBoardRootView.handleKey(event, vm: vm, wideWorkspace: true))
             settle()
         }
         func assertFocus(_ id: String, line: UInt = #line) {
             XCTAssertEqual((window.firstResponder as? DemandKeyboardActionView)?.keyboardIdentifier, id, line: line)
         }
-        try press(126)
+        try press(126, at: 1)
         assertFocus("workspace-waiting-D101")
+        XCTAssertEqual(vm.workspaceFadingDemandID, "D101")
+        try press(125, at: 1.05)
+        XCTAssertEqual(vm.selectedID, "D102")
+        XCTAssertNil(vm.workspaceFadingDemandID)
+        try press(126, at: 1.4, repeating: true)
+        assertFocus("workspace-waiting-D101")
+        XCTAssertNil(vm.workspaceFadingDemandID)
         let header = try XCTUnwrap(control("workspace-detail-action-D101"))
         let headerFrame = header.convert(header.bounds, to: view)
         try press(48)
@@ -108,9 +115,23 @@ final class DesktopWorkspaceTests: XCTestCase {
         try press(48)
         assertFocus("integration-confirm-started-D101")
         XCTAssertEqual(header.convert(header.bounds, to: view), headerFrame, "The title bar must stay in place")
+        let row = try XCTUnwrap(control("workspace-waiting-D101"))
+        let list = try XCTUnwrap(row.enclosingScrollView)
+        let document = try XCTUnwrap(list.documentView)
+        let visibleOrigin = list.documentVisibleRect.origin
         try press(53)
         assertFocus("workspace-waiting-D101")
         XCTAssertEqual(vm.selectedID, "D101")
+        XCTAssertEqual(list.documentVisibleRect.origin, visibleOrigin, "Returning to a visible row must preserve its viewport")
+
+        try press(48)
+        let leadingY = document.isFlipped ? document.bounds.minY : document.bounds.maxY - list.documentVisibleRect.height
+        list.contentView.scroll(to: NSPoint(x: 0, y: leadingY))
+        list.reflectScrolledClipView(list.contentView)
+        XCTAssertFalse(list.documentVisibleRect.contains(row.convert(row.bounds, to: document)))
+        try press(53)
+        assertFocus("workspace-waiting-D101")
+        XCTAssertTrue(list.documentVisibleRect.contains(row.convert(row.bounds, to: document)))
         vm.items[0].workflow = nil
         settle()
         try press(125)

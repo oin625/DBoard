@@ -177,12 +177,15 @@ final class DemandWindowKeyboardNavigation {
     }
 
     @discardableResult
-    static func focusControl(identifier: String, in window: NSWindow, workspaceOnly: Bool = false) -> Bool {
+    static func focusControl(identifier: String, in window: NSWindow, workspaceOnly: Bool = false,
+                             emphasizesReturn: Bool = false) -> Bool {
         guard let root = window.contentView,
               let target = descendants(root).compactMap({ $0 as? DemandKeyboardActionView })
-                .first(where: { $0.keyboardIdentifier == identifier && isAvailable($0) && (!workspaceOnly || $0.workspaceControl) })
+                .first(where: { $0.keyboardIdentifier == identifier && isAvailable($0) && (!workspaceOnly || $0.workspaceControl) }),
+              focus(target, window: window, scrollPadding: workspaceOnly ? 0 : 8)
         else { return false }
-        return focus(target, window: window)
+        if emphasizesReturn { target.emphasizeReturnFocus() }
+        return true
     }
 
     func focusableControls() -> [NSView] {
@@ -243,7 +246,7 @@ final class DemandWindowKeyboardNavigation {
     }
 
     @discardableResult
-    private static func focus(_ target: NSView, window: NSWindow) -> Bool {
+    private static func focus(_ target: NSView, window: NSWindow, scrollPadding: CGFloat = 8) -> Bool {
         guard window.makeFirstResponder(target) else { return false }
         (target as? DemandKeyboardActionView)?.revealFocusRing()
         // Reveal the control through every enclosing scroll view.
@@ -256,7 +259,8 @@ final class DemandWindowKeyboardNavigation {
                     if !document.isFlipped { rect.origin.y = rect.maxY - 44 }
                     rect.size.height = 44
                 }
-                document.scrollToVisible(rect.insetBy(dx: 0, dy: -8))
+                rect = rect.insetBy(dx: 0, dy: -scrollPadding)
+                if !scroll.documentVisibleRect.contains(rect) { document.scrollToVisible(rect) }
             }
             ancestor = view.superview
         }
