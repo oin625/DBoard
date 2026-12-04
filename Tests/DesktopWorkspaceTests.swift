@@ -4,7 +4,7 @@ import XCTest
 @testable import DBoard
 
 final class DesktopWorkspaceTests: XCTestCase {
-    func testWaitingQueueUsesCurrentWorkflowAndRecentsExcludeCompletedOrRemovedItems() {
+    func testWaitingQueueTakesPrecedenceOverRecentVisits() {
         var integrating = item("D101", priority: .p1)
         integrating.workflow = DemandWorkflow(scopeHash: integrating.executionScope,
                                               manualIntegrationScope: integrating.executionScope)
@@ -16,11 +16,19 @@ final class DesktopWorkspaceTests: XCTestCase {
         completed.workflow = DemandWorkflow(scopeHash: String(repeating: "0", count: 64))
         let items = [integrating, changed, developing, completed]
 
-        XCTAssertEqual(WorkspaceDemandQueue.waiting(in: items).map(\.id), ["D102", "D101"])
+        let waiting = WorkspaceDemandQueue.waiting(in: items)
+        XCTAssertEqual(waiting.map(\.id), ["D102", "D101"])
         XCTAssertEqual(WorkspaceDemandAction.current(for: integrating)?.title, "继续联调")
         XCTAssertEqual(WorkspaceDemandAction.current(for: changed)?.title, "核对追加变更")
-        XCTAssertEqual(WorkspaceDemandQueue.recent(in: items, ids: ["D999", "D104", "D103", "D101"]).map(\.id),
-                       ["D103", "D101"])
+        let visits = ["D101", "D999", "D104", "D102", "D103"]
+        XCTAssertEqual(WorkspaceDemandQueue.recent(in: items, ids: visits, excluding: Set(waiting.map(\.id))).map(\.id),
+                       ["D103"])
+
+        integrating.workflow = nil
+        let updated = [integrating, changed, developing, completed]
+        let updatedWaiting = WorkspaceDemandQueue.waiting(in: updated)
+        XCTAssertEqual(WorkspaceDemandQueue.recent(in: updated, ids: visits, excluding: Set(updatedWaiting.map(\.id))).map(\.id),
+                       ["D101", "D103"])
     }
 
     @MainActor

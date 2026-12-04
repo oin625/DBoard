@@ -29,9 +29,9 @@ enum WorkspaceDemandQueue {
         items.filter { WorkspaceDemandAction.current(for: $0) != nil }.sorted { $0.priority < $1.priority }
     }
 
-    static func recent(in items: [DItem], ids: [String]) -> [DItem] {
-        let active = Dictionary(items.filter { $0.status != .completed }.map { ($0.id, $0) },
-                                uniquingKeysWith: { first, _ in first })
+    static func recent(in items: [DItem], ids: [String], excluding waitingIDs: Set<String>) -> [DItem] {
+        let active = Dictionary(items.filter { $0.status != .completed && !waitingIDs.contains($0.id) }
+            .map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return ids.compactMap { active[$0] }
     }
 }
@@ -70,7 +70,7 @@ struct WorkspaceOverview: View {
 
     private var workspaceQueue: some View {
         let waiting = WorkspaceDemandQueue.waiting(in: vm.items)
-        let recent = WorkspaceDemandQueue.recent(in: vm.items, ids: recents.ids)
+        let recent = WorkspaceDemandQueue.recent(in: vm.items, ids: recents.ids, excluding: Set(waiting.map(\.id)))
         return VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 5) {
                 Text("待我处理").dboardFont(size: 15, weight: .semibold)
@@ -97,12 +97,10 @@ struct WorkspaceOverview: View {
             if !recent.isEmpty {
                 Divider()
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("继续上次").dboardFont(size: 15, weight: .semibold)
+                    Text("最近打开").dboardFont(size: 15, weight: .semibold)
                     ForEach(recent.prefix(3), id: \.id) { item in
-                        let section = vm.recentDemandSection(for: item)
-                        WorkspaceDemandRow(item: item, detail: item.demandStatusLabel,
-                                           actionTitle: section == .workflow ? "继续处理" : nil) {
-                            open(item, section: section)
+                        WorkspaceDemandRow(item: item, detail: item.demandStatusLabel) {
+                            open(item, section: vm.recentDemandSection(for: item))
                         }
                         .accessibilityIdentifier("workspace-recent-" + item.id)
                     }
