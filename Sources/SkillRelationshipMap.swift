@@ -11,24 +11,21 @@ struct SkillRelationshipMap: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                Text("技能关系").dboardFont(size: 18, weight: .semibold).padding(.bottom, 24)
                 node("公共库", icon: "square.stack.3d.up", count: vm.publicItems.count,
                      subtitle: "统一维护 · Qwen 共享目录 / CloudCLI 启动索引")
-                    .frame(maxWidth: 700)
-                VStack(spacing: 0) {
-                    Rectangle().fill(theme.current.separator).frame(width: 1, height: 22)
-                    Text("公共库与各 Agent 来源").dboardFont(size: 10)
-                        .foregroundStyle(theme.current.textSecondary).padding(.horizontal, 12)
-                    GeometryReader { geometry in
-                        RelationshipBranches(branches: max(1, Int((geometry.size.width + 18) / 263)))
-                            .stroke(theme.current.separator, lineWidth: 1)
-                    }.frame(height: 24)
-                }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 245), spacing: 18, alignment: .top)], alignment: .center, spacing: 18) {
-                    ForEach(agents, id: \.self) { agent in
-                        node(agent, icon: agent == "CloudCLI" ? "cloud" : "terminal",
-                             count: agent == "CloudCLI" ? vm.publicItems.count : vm.independentItems(for: agent).count,
-                             subtitle: agent == "CloudCLI" ? "公共索引接入 · 本地正文" : "独立技能 · 不重复计入公共库")
+                    .frame(maxWidth: vm.mapExpandedScopes.contains("公共库") ? 700 : 460)
+                    .anchorPreference(key: SkillGraphBounds.self, value: .bounds) { ["公共库": $0] }
+                Color.clear.frame(height: 64)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 18) {
+                        ForEach(agents, id: \.self) { agent in
+                            agentNode(agent).frame(minWidth: 210)
+                        }
+                    }
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 18, alignment: .top),
+                                        GridItem(.flexible(), spacing: 18, alignment: .top)],
+                              alignment: .center, spacing: 32) {
+                        ForEach(agents, id: \.self) { agent in agentNode(agent) }
                     }
                 }
                 Group {
@@ -49,7 +46,20 @@ struct SkillRelationshipMap: View {
                     }
                 }.padding(.top, 18)
             }.padding(28).frame(maxWidth: .infinity)
+                .backgroundPreferenceValue(SkillGraphBounds.self) { anchors in
+                    GeometryReader { geometry in
+                        SkillGraphConnections(bounds: anchors.mapValues { geometry[$0] })
+                            .foregroundStyle(theme.current.accentPrimary.opacity(0.65))
+                    }.allowsHitTesting(false).accessibilityHidden(true)
+                }
         }.foregroundStyle(theme.current.textPrimary)
+    }
+
+    private func agentNode(_ agent: String) -> some View {
+        node(agent, icon: agent == "CloudCLI" ? "cloud" : "terminal",
+             count: agent == "CloudCLI" ? vm.publicItems.count : vm.independentItems(for: agent).count,
+             subtitle: agent == "CloudCLI" ? "公共索引接入" : "独立技能")
+            .anchorPreference(key: SkillGraphBounds.self, value: .bounds) { [agent: $0] }
     }
 
     private func node(_ scope: String, icon: String, count: Int, subtitle: String) -> some View {
@@ -157,19 +167,42 @@ struct SkillRelationshipMap: View {
 
 }
 
-private struct RelationshipBranches: Shape {
-    let branches: Int
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.midX, y: 0))
-        path.addLine(to: CGPoint(x: rect.midX, y: rect.midY))
-        path.move(to: CGPoint(x: rect.width / CGFloat(branches * 2), y: rect.midY))
-        path.addLine(to: CGPoint(x: rect.width * (1 - 1 / CGFloat(branches * 2)), y: rect.midY))
-        for index in 0..<branches {
-            let x = rect.width * (CGFloat(index) + 0.5) / CGFloat(branches)
-            path.move(to: CGPoint(x: x, y: rect.midY))
-            path.addLine(to: CGPoint(x: x, y: rect.maxY))
+private struct SkillGraphBounds: PreferenceKey {
+    static var defaultValue: [String: Anchor<CGRect>] { [:] }
+    static func reduce(value: inout [String: Anchor<CGRect>], nextValue: () -> [String: Anchor<CGRect>]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
+    }
+}
+
+private struct SkillGraphConnections: View {
+    let bounds: [String: CGRect]
+    var body: some View {
+        if let root = bounds["公共库"] {
+            let leaves = bounds.filter { $0.key != "公共库" }.map(\.value)
+            let firstRowY = leaves.map(\.minY).min() ?? root.maxY
+            let branchY = root.maxY + 28
+            let origin = CGPoint(x: root.midX, y: root.maxY)
+            ZStack(alignment: .topLeading) {
+                Path { path in
+                    for leaf in leaves {
+                        path.move(to: origin)
+                        path.addLine(to: CGPoint(x: root.midX, y: branchY))
+                        if leaf.minY > firstRowY + 10 {
+                            let outerX = leaf.midX < root.midX ? leaf.minX - 14 : leaf.maxX + 14
+                            path.addLine(to: CGPoint(x: outerX, y: branchY))
+                            path.addLine(to: CGPoint(x: outerX, y: leaf.minY - 16))
+                            path.addLine(to: CGPoint(x: leaf.midX, y: leaf.minY - 16))
+                        } else {
+                            path.addLine(to: CGPoint(x: leaf.midX, y: branchY))
+                        }
+                        path.addLine(to: CGPoint(x: leaf.midX, y: leaf.minY))
+                    }
+                }.stroke(style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                Circle().frame(width: 7, height: 7).position(origin)
+                ForEach(Array(leaves.enumerated()), id: \.offset) { _, leaf in
+                    Circle().frame(width: 7, height: 7).position(x: leaf.midX, y: leaf.minY)
+                }
+            }
         }
-        return path
     }
 }
