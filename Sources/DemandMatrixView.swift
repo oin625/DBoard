@@ -264,7 +264,8 @@ struct DemandMatrixDetailSheet: View {
                 Divider()
             }
             if let item = vm.items.first(where: { $0.id == id }) {
-                WorkspaceDemandScroll(item: item, section: section, isolatedExpansion: isolatedExpansion)
+                WorkspaceDemandScroll(item: item, section: section, isolatedExpansion: isolatedExpansion,
+                                      close: isolatedExpansion ? close : nil)
             } else {
                 ScrollView {
                     if let record = vm.demandArchives.records.first(where: { $0.item.id == id }) {

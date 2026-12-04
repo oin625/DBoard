@@ -141,6 +141,7 @@ extension DItemStore {
 struct DemandIntegrationControls: View {
     @EnvironmentObject private var vm: DBoardViewModel
     let item: DItem
+    var workspaceKeyboard = false
     @State private var recording = false
     @State private var saving = false
 
@@ -155,7 +156,8 @@ struct DemandIntegrationControls: View {
                 Text("追加变更使旧核验结论需要复查。可复制现状交给 AI 核对影响。若最新范围已开始联调，可在这里确认。")
                     .foregroundStyle(.secondary)
                 Button("同步为联调中") { update(.confirmStarted) }
-                    .demandKeyboardID("integration-confirm-started-" + item.id)
+                    .demandButtonStyle(DefaultButtonStyle())
+                    .workspaceKeyboardControl("integration-confirm-started-" + item.id, enabled: workspaceKeyboard)
             }
             if item.status == .inProgress, item.hasManualIntegration,
                item.workflow?.manualAcceptanceCode != nil, item.demandPhase == .integrating {
@@ -166,10 +168,12 @@ struct DemandIntegrationControls: View {
                 HStack {
                     if item.demandPhase == .integrating {
                         Button("联调通过") { update(.pass) }
-                            .demandKeyboardID("integration-pass-" + item.id)
+                            .demandButtonStyle(DefaultButtonStyle())
+                            .workspaceKeyboardControl("integration-pass-" + item.id, enabled: workspaceKeyboard)
                     }
                     Button("记录联调问题") { recording = true }
-                        .demandKeyboardID("integration-record-" + item.id)
+                        .demandButtonStyle(DefaultButtonStyle())
+                        .workspaceKeyboardControl("integration-record-" + item.id, enabled: workspaceKeyboard)
                 }
             }
             if let issues = item.workflow?.issues, !issues.isEmpty {

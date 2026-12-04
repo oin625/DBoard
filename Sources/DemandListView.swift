@@ -54,6 +54,7 @@ struct DemandListView: View {
     @EnvironmentObject var vm: DBoardViewModel
     @ObservedObject var store: DemandArchiveStore
     var openDemand: ((DItem) -> Void)? = nil
+    var workspaceKeyboard = false
 
     var body: some View {
         let open = vm.visibleOpenDemands
@@ -105,7 +106,7 @@ struct DemandListView: View {
                             if let openDemand {
                                 WorkspaceDemandRow(item: item, detail: item.demandStatusLabel) { openDemand(item) }
                                     .accessibilityIdentifier("workspace-demand-open-" + item.id)
-                                    .demandKeyboardID("workspace-demand-open-" + item.id)
+                                    .workspaceKeyboardControl("workspace-demand-open-" + item.id, enabled: workspaceKeyboard)
                                     .contextMenu {
                                         Button("独立打开", systemImage: "macwindow") {
                                             vm.openWorkspaceDemandWindow(item)
@@ -113,7 +114,7 @@ struct DemandListView: View {
                                     }
                                     .padding(.horizontal, 16)
                             } else {
-                                ItemCardView(item: item, appearDelay: 0)
+                                ItemCardView(item: item, appearDelay: 0, workspaceKeyboard: workspaceKeyboard)
                             }
                         }.id(item.id)
                     }

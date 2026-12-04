@@ -88,6 +88,35 @@ final class DesktopWorkspaceTests: XCTestCase {
         XCTAssertNotNil(control("integration-pass-D102"))
         XCTAssertNil(control("integration-confirm-started-D101"))
 
+        func press(_ code: UInt16) throws {
+            let modifiers: NSEvent.ModifierFlags = [125, 126].contains(code) ? [.numericPad, .function] : []
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "",
+                charactersIgnoringModifiers: "", isARepeat: false, keyCode: code))
+            XCTAssertNil(DBoardRootView.handleKey(event, vm: vm, wideWorkspace: true))
+            settle()
+        }
+        func assertFocus(_ id: String, line: UInt = #line) {
+            XCTAssertEqual((window.firstResponder as? DemandKeyboardActionView)?.keyboardIdentifier, id, line: line)
+        }
+        try press(126)
+        assertFocus("workspace-waiting-D101")
+        let header = try XCTUnwrap(control("workspace-detail-action-D101"))
+        let headerFrame = header.convert(header.bounds, to: view)
+        try press(48)
+        assertFocus("workspace-detail-action-D101")
+        try press(48)
+        assertFocus("integration-confirm-started-D101")
+        XCTAssertEqual(header.convert(header.bounds, to: view), headerFrame, "The title bar must stay in place")
+        try press(53)
+        assertFocus("workspace-waiting-D101")
+        XCTAssertEqual(vm.selectedID, "D101")
+        vm.items[0].workflow = nil
+        settle()
+        try press(125)
+        assertFocus("workspace-waiting-D102")
+        XCTAssertEqual(vm.selectedID, "D102")
+
         if let output = ProcessInfo.processInfo.environment["DBOARD_DESKTOP_SNAPSHOT"] {
             let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
             view.cacheDisplay(in: view.bounds, to: bitmap)
@@ -123,6 +152,24 @@ final class DesktopWorkspaceTests: XCTestCase {
         XCTAssertTrue(vm.expandedIDs.contains("D139"))
         try XCTUnwrap(control("demand-list-toggle-D139")).activate()
         XCTAssertFalse(vm.expandedIDs.contains("D139"))
+    }
+
+    @MainActor
+    func testWorkspaceIntegrationControlCanReceiveFocusWithoutFloatingCanvas() throws {
+        _ = NSApplication.shared
+        let vm = DBoardViewModel(loadCache: false)
+        var demand = item("D101")
+        demand.workflow = DemandWorkflow(scopeHash: String(repeating: "0", count: 64))
+        let window = NSWindow(contentRect: NSRect(x: -10000, y: 0, width: 520, height: 180),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: DemandIntegrationControls(item: demand, workspaceKeyboard: true)
+            .environmentObject(vm).environmentObject(ThemeManager.shared).environmentObject(FontManager.shared))
+        window.orderBack(nil)
+        defer { window.close() }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertTrue(DemandWindowKeyboardNavigation.focusControl(identifier: "integration-confirm-started-D101",
+                                                                  in: window, workspaceOnly: true))
     }
 
     private func item(_ id: String, priority: ItemPriority = .p1) -> DItem {

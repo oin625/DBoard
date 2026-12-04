@@ -108,6 +108,8 @@ final class DBoardViewModel: ObservableObject {
     private var demandSections: [String: WorkspaceDemandSection] = [:]
     var workspaceOffsets: [WorkspacePage: CGFloat] = [:]
     @Published var workspaceInProgressExpanded = true
+    @Published var workspaceWaitingExpanded = false
+    private var workspaceKeyboardAnchor: (page: WorkspacePage, id: String, index: Int)?
     var workspaceDemandSection: WorkspaceDemandSection { selectedID.flatMap { demandSections[$0] } ?? .overview }
     var demandWindowReturn: WorkspaceResponderReturn?
     @Published var editingFormCount = 0
@@ -285,8 +287,52 @@ final class DBoardViewModel: ObservableObject {
         return (!isDefaultDemandList || workspaceInProgressExpanded) && visibleOpenDemands.contains { $0.id == id }
     }
 
-    func revealWorkspaceRow(_ id: String) {
-        workspaceReveal = WorkspaceRowReveal(page: workspacePage ?? .overview, target: id)
+    func revealWorkspaceRow(_ id: String, focus: String? = nil) {
+        workspaceReveal = WorkspaceRowReveal(page: workspacePage ?? .overview, target: id, focus: focus)
+    }
+
+    var workspaceKeyboardDemands: [DItem] {
+        switch workspacePage ?? .overview {
+        case .overview:
+            let waiting = WorkspaceDemandQueue.waiting(in: items)
+            return workspaceWaitingExpanded ? waiting : Array(waiting.prefix(4))
+        case .demands: return visibleOpenDemands
+        default: return []
+        }
+    }
+
+    func rememberWorkspaceKeyboardRow(_ id: String) {
+        guard let index = workspaceKeyboardDemands.firstIndex(where: { $0.id == id }) else { return }
+        workspaceKeyboardAnchor = (workspacePage ?? .overview, id, index)
+    }
+
+    @discardableResult
+    func moveWorkspaceKeyboardRow(_ direction: Int, wide: Bool) -> Bool {
+        let page = workspacePage ?? .overview
+        let rows = workspaceKeyboardDemands
+        guard !rows.isEmpty else { return false }
+        let anchor = workspaceKeyboardAnchor.flatMap { $0.page == page ? $0 : nil }
+        let index: Int
+        if let selectedID, let current = rows.firstIndex(where: { $0.id == selectedID }) {
+            index = current + direction
+        } else if let anchor, !rows.contains(where: { $0.id == anchor.id }) {
+            index = anchor.index + min(0, direction)
+        } else {
+            index = direction < 0 ? rows.count - 1 : 0
+        }
+        let item = rows[min(max(index, 0), rows.count - 1)]
+        if page == .demands { workspaceInProgressExpanded = true }
+        if wide {
+            let section: WorkspaceDemandSection = page == .overview ? .workflow : .overview
+            if selectedID != item.id || workspaceDemandSection != section {
+                selectWorkspaceDemand(item.id, section: section)
+            }
+        } else { selectedID = item.id }
+        rememberWorkspaceKeyboardRow(item.id)
+        let focus = page == .overview ? "workspace-waiting-" + item.id :
+            (wide ? "workspace-demand-open-" : "demand-list-toggle-") + item.id
+        revealWorkspaceRow(page == .overview ? focus : item.id, focus: focus)
+        return true
     }
 
     func consumeWorkspaceReveal(_ reveal: WorkspaceRowReveal) {
@@ -534,6 +580,10 @@ final class DBoardViewModel: ObservableObject {
         toggleExpanded(id)
     }
 
+    func canRequestAcceptance(for item: DItem) -> Bool {
+        item.canAcceptDemand || archiveJournal.entries[item.id].map { $0.state != .removed } == true
+    }
+
     func cycleStatus(_ id: String) {
         guard let item = items.first(where: { $0.id == id }) else { return }
         let order: [ItemStatus] = [.pending, .inProgress, .completed, .suspended]
@@ -542,9 +592,9 @@ final class DBoardViewModel: ObservableObject {
         cycleToStatus(id, target: next)
     }
 
-    func cycleToStatus(_ id: String, target: ItemStatus) {
+    func cycleToStatus(_ id: String, target: ItemStatus, keepWorkspace: Bool = false) {
         guard let item = items.first(where: { $0.id == id }) else { return }
-        if target == .completed { completeItem(item); return }
+        if target == .completed { completeItem(item, keepWorkspace: keepWorkspace); return }
         guard item.status != target else { return }
         if target == .pending, DemandCycle.hasStarted(start: item.startDate, deadline: item.deadline) {
             showFeedback("开始日期已到；要恢复待开始，请在编辑里调整开始日期", failed: true)
@@ -622,6 +672,7 @@ final class DBoardViewModel: ObservableObject {
 struct WorkspaceRowReveal: Equatable {
     let page: WorkspacePage
     let target: String
+    var focus: String? = nil
     private let request = UUID()
 }
 
@@ -636,16 +687,13 @@ struct DBoardRootView: View {
     @State private var monitor: Any?
     @State private var windowNumber: Int?
     @State private var wideWorkspace = false
+    @State private var workspaceSpace: DBoardSpace = .main
+    @State private var mainColumns: NavigationSplitViewVisibility = .automatic
     var popoverMode: Bool = false
 
     var body: some View {
         ZStack {
-            WorkspaceSpacePager(spaces: vm.spaces) {
-                mainWorkspace
-            } personal: {
-                TryWorkspaceView(store: personalStore, keyboardEnabled: false)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+            mainWorkspace
             if vm.paletteOpen {
                 Color.black.opacity(0.2).ignoresSafeArea().onTapGesture { vm.cancelPalette() }
                 CommandPalette().environmentObject(vm)
@@ -678,6 +726,20 @@ struct DBoardRootView: View {
         .demandEditorPresentation(enabled: !popoverMode)
         .dboardFont(size: 13)
         .dboardThemeAccent()
+        .toolbar {
+            if !popoverMode {
+                ToolbarItem(placement: .principal) { WorkspaceToolbarSpacePicker(spaces: vm.spaces) }
+                ToolbarItemGroup(placement: .automatic) {
+                    Button { vm.togglePalette(in: NSApp.keyWindow) } label: {
+                        Image(systemName: "magnifyingglass")
+                    }.accessibilityLabel("搜索需求、模块或动作")
+                    DBoardModuleMenu()
+                    WorkspacePinButton(id: "dboard")
+                    DBoardSettingsButton()
+                }
+            }
+        }
+        .onReceive(vm.spaces.$selection) { workspaceSpace = $0 }
         .onReceive(NotificationCenter.default.publisher(for: .init("openDBoardSettings"))) { _ in openSettings() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             // A hidden home view must not scan every repository when another module activates.
@@ -692,7 +754,8 @@ struct DBoardRootView: View {
             vm.refreshCodeReviews()
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak vm] event in
                 guard event.window?.windowNumber == windowNumber else { return event }
-                return Self.handleKey(event, vm: vm, personalStore: personalStore, wideWorkspace: wideWorkspace) {
+                return Self.handleKey(event, vm: vm, personalStore: personalStore, wideWorkspace: wideWorkspace,
+                                      popoverMode: popoverMode) {
                     guard let app = NSApp.delegate as? AppDelegate else { return }
                     if popoverMode { app.closeMainPopover() } else { app.hidePanelWindow() }
                 }
@@ -703,24 +766,36 @@ struct DBoardRootView: View {
         }
     }
 
+    private func spacePager<Main: View>(@ViewBuilder main: () -> Main) -> some View {
+        WorkspaceSpacePager(spaces: vm.spaces, showsSpacePicker: popoverMode, main: main) {
+            TryWorkspaceView(store: personalStore, keyboardEnabled: false)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
     @ViewBuilder
     private var mainWorkspace: some View {
         if popoverMode {
-            VStack(spacing: 0) {
-                HeaderView(popoverMode: true)
-                if vm.workspacePage != .overview {
-                    HStack {
-                        Button { vm.workspacePage = .overview } label: { Label("概览", systemImage: "chevron.left") }
-                        Spacer()
-                        Text((vm.workspacePage ?? .overview).title).dboardFont(size: 13, weight: .semibold)
+            spacePager {
+                VStack(spacing: 0) {
+                    HeaderView(popoverMode: true)
+                    if vm.workspacePage != .overview {
+                        HStack {
+                            Button { vm.workspacePage = .overview } label: { Label("概览", systemImage: "chevron.left") }
+                            Spacer()
+                            Text((vm.workspacePage ?? .overview).title).dboardFont(size: 13, weight: .semibold)
+                        }
+                        .demandButtonStyle(.plain).padding(.horizontal, 20).padding(.vertical, 12)
                     }
-                    .demandButtonStyle(.plain).padding(.horizontal, 20).padding(.vertical, 12)
+                    workspaceContent()
+                    FooterView()
                 }
-                workspaceContent()
-                FooterView()
             }
         } else {
-            NavigationSplitView {
+            let columns = Binding(
+                get: { workspaceSpace == .main ? mainColumns : .detailOnly },
+                set: { if workspaceSpace == .main { mainColumns = $0 } })
+            NavigationSplitView(columnVisibility: columns) {
                 List(selection: $vm.workspacePage) {
                     Section("工作台") {
                         ForEach(WorkspacePage.allCases) { page in
@@ -739,23 +814,15 @@ struct DBoardRootView: View {
                 .background { DemandCanvasBackground() }
                 .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 260)
             } detail: {
-                VStack(spacing: 0) {
-                    desktopWorkspace
-                    FooterView()
+                spacePager {
+                    VStack(spacing: 0) {
+                        desktopWorkspace
+                        FooterView()
+                    }
                 }
                 .frame(minWidth: 480)
                 .background { DemandCanvasBackground() }
-                .navigationTitle((vm.workspacePage ?? .overview).title)
-                .toolbar {
-                    ToolbarItemGroup(placement: .automatic) {
-                        Button { vm.togglePalette(in: NSApp.keyWindow) } label: {
-                            Image(systemName: "magnifyingglass")
-                        }
-                        DBoardModuleMenu()
-                        WorkspacePinButton(id: "dboard")
-                        DBoardSettingsButton()
-                    }
-                }
+                .navigationTitle(workspaceSpace == .main ? (vm.workspacePage ?? .overview).title : "Try")
             }
             .navigationSplitViewStyle(.balanced)
             .toolbarBackground(.hidden, for: .windowToolbar)
@@ -779,7 +846,7 @@ struct DBoardRootView: View {
             }
             .onChange(of: wide, initial: true) { previous, current in
                 wideWorkspace = current
-                if previous && !current, page == .demands, let id = vm.selectedID,
+                if workspaceSpace == .main, previous && !current, page == .demands, let id = vm.selectedID,
                    vm.visibleOpenDemands.contains(where: { $0.id == id }) {
                     vm.expandedIDs.insert(id)
                     vm.revealWorkspaceRow(id)
@@ -802,7 +869,8 @@ struct DBoardRootView: View {
                     }
                 }
             case .demands:
-                DemandListView(store: vm.demandArchives, openDemand: showsDetail ? { vm.selectWorkspaceDemand($0.id) } : nil)
+                DemandListView(store: vm.demandArchives, openDemand: showsDetail ? { vm.selectWorkspaceDemand($0.id) } : nil,
+                               workspaceKeyboard: true)
             case .todos:
                 TodaySection()
             case .history:
@@ -818,18 +886,17 @@ struct DBoardRootView: View {
     }
 
     static func handleKey(_ event: NSEvent, vm: DBoardViewModel?, personalStore: TryStore? = nil,
-                          wideWorkspace: Bool = false, dismiss: (() -> Void)? = nil) -> NSEvent? {
+                          wideWorkspace: Bool = false, popoverMode: Bool = false, dismiss: (() -> Void)? = nil) -> NSEvent? {
         guard let vm, event.window?.attachedSheet == nil else { return event }
-        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
         if let editor = event.window?.firstResponder as? NSTextView, editor.hasMarkedText() { return event }
-        // Home is a mouse workspace; no Tab navigation or focus-ring hierarchy is installed here.
-        if event.keyCode == 48 { return nil }
         if [UInt16(123), 124].contains(event.keyCode), mods.isEmpty, !vm.paletteOpen,
            !(event.window?.firstResponder is NSTextView), !(event.window?.firstResponder is NSControl) {
             vm.spaces.move(event.keyCode == 124 ? 1 : -1)
             return nil
         }
         if vm.space == .personal {
+            if event.keyCode == 48 { return nil }
             if event.keyCode == 53 {
                 if let editor = event.window?.firstResponder as? TryNoteTextView, editor.isEditable { return event }
                 event.window?.makeFirstResponder(nil)
@@ -855,7 +922,43 @@ struct DBoardRootView: View {
             }
         }
         if event.keyCode == 53 && vm.editingFormCount > 0 { return event }
-        if event.window?.firstResponder is NSTextView { return event }
+        let responder = event.window?.firstResponder
+        if responder is NSTextView || responder is NSTextField { return event }
+        let action = responder as? DemandKeyboardActionView
+        let inDetail = action?.workspaceControl == true &&
+            (action?.keyboardIdentifier.hasPrefix("workspace-detail-") == true ||
+             action?.keyboardIdentifier.hasPrefix("integration-") == true)
+        if mods.isEmpty && [UInt16(125), 126].contains(event.keyCode), !(responder is NSControl),
+           vm.moveWorkspaceKeyboardRow(event.keyCode == 125 ? 1 : -1, wide: wideWorkspace) { return nil }
+        if inDetail && ((mods.isEmpty && event.keyCode == 53) || (mods == .shift && event.keyCode == 48)) {
+            event.window?.makeFirstResponder(nil)
+            _ = vm.moveWorkspaceKeyboardRow(0, wide: wideWorkspace)
+            return nil
+        }
+        if let id = vm.selectedID, let item = vm.workspaceKeyboardDemands.first(where: { $0.id == id }) {
+            if mods.isEmpty, event.keyCode == 48, wideWorkspace, let window = event.window {
+                vm.rememberWorkspaceKeyboardRow(id)
+                let actions = WorkspaceDemandScroll.keyboardActions(for: item)
+                let current = action.flatMap { actions.firstIndex(of: $0.keyboardIdentifier) }
+                let ordered = current.map { Array(actions.dropFirst($0 + 1)) + Array(actions.prefix($0 + 1)) } ?? actions
+                if ordered.contains(where: { DemandWindowKeyboardNavigation.focusControl(identifier: $0, in: window, workspaceOnly: true) }) {
+                    return nil
+                }
+            }
+            if mods.isEmpty && [UInt16(36), 76].contains(event.keyCode),
+               (vm.workspacePage ?? .overview) == .overview && !wideWorkspace {
+                if action?.keyboardIdentifier == "workspace-waiting-" + id { return event }
+                if !event.isARepeat {
+                    vm.openWorkspaceDemandWindow(item, section: .workflow, reopenSource: popoverMode ? {
+                        (NSApp.delegate as? AppDelegate)?.togglePopover()
+                    } : nil)
+                }
+                return nil
+            }
+        }
+        if action?.workspaceControl == true && [UInt16(36), 76, 49].contains(event.keyCode) {
+            return event
+        }
         if (vm.workspacePage ?? .overview) == .overview, vm.editingFormCount == 0,
            event.characters == "+", mods.intersection([.command, .control, .option]).isEmpty {
             if !event.isARepeat { vm.beginNewItemDraft() }
@@ -885,6 +988,7 @@ struct WorkspacePageScroll<Content: View>: View {
     @ViewBuilder let content: () -> Content
     @State private var position = ScrollPosition()
     @State private var restoredOffset = false
+    @State private var windowNumber: Int?
 
     var body: some View {
         let reveal = vm.workspaceReveal.flatMap { $0.page == page ? $0 : nil }
@@ -893,6 +997,7 @@ struct WorkspacePageScroll<Content: View>: View {
                 VStack(spacing: 0, content: content).padding(.bottom, 16)
             }
             .accessibilityIdentifier("workspace-page-scroll")
+            .background(WindowNumberReader { windowNumber = $0 })
             .scrollPosition($position)
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 max(0, geometry.contentOffset.y + geometry.contentInsets.top)
@@ -903,7 +1008,10 @@ struct WorkspacePageScroll<Content: View>: View {
                 await Task.yield()
                 guard !Task.isCancelled, (vm.workspacePage ?? .overview) == page else { return }
                 if let reveal, vm.workspaceReveal == reveal {
-                    proxy.scrollTo(reveal.target, anchor: .top)
+                    proxy.scrollTo(reveal.target, anchor: reveal.focus == nil ? .top : nil)
+                    if let focus = reveal.focus, let windowNumber, let window = NSApp.window(withWindowNumber: windowNumber) {
+                        DemandWindowKeyboardNavigation.focusControl(identifier: focus, in: window, workspaceOnly: true)
+                    }
                     vm.consumeWorkspaceReveal(reveal)
                 } else if !restoredOffset, remembersOffset, let offset = vm.workspaceOffsets[page], offset > 0 {
                     position.scrollTo(y: offset)
@@ -1113,6 +1221,8 @@ struct ItemCardView: View {
     var prioritizesWorkflow = false
     var scrollsToWorkflow = false
     var detailReveal: UUID? = nil
+    var workspaceKeyboard = false
+    var showsStickyHeader = false
     @State private var detailExpanded = true
     @State private var hovered = false
     var expanded: Bool { isolatedExpansion ? detailExpanded : vm.expandedIDs.contains(item.id) }
@@ -1166,7 +1276,7 @@ struct ItemCardView: View {
                             .contentShape(Rectangle())
                     }
                         .demandButtonStyle(.plain).accessibilityLabel("\(expanded ? "收起" : "展开") \(item.id) \(item.displayTitle)")
-                        .demandKeyboardID("demand-list-toggle-" + item.id)
+                        .workspaceKeyboardControl("demand-list-toggle-" + item.id, enabled: workspaceKeyboard && !isolatedExpansion)
                         .overlay {
                             if isolatedExpansion {
                                 WorkspaceCardPointerArea(activate: { detailExpanded.toggle() }).accessibilityHidden(true)
@@ -1207,29 +1317,29 @@ struct ItemCardView: View {
 
     private var workflowActions: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if scrollsToWorkflow {
+            if scrollsToWorkflow && !showsStickyHeader {
                 Text(item.id + " · " + (WorkspaceDemandAction.current(for: item)?.title ?? "需求操作"))
                     .dboardFont(size: 13, weight: .semibold)
                     .accessibilityIdentifier("workspace-workflow-" + item.id)
             }
-            if !item.isIncident { DemandIntegrationControls(item: item) }
+            if !item.isIncident {
+                DemandIntegrationControls(item: item, workspaceKeyboard: workspaceKeyboard && isolatedExpansion)
+            }
             actionBar
         }
-    }
-
-    private var canRequestAcceptance: Bool {
-        item.canAcceptDemand || vm.archiveJournal.entries[item.id].map { $0.state != .removed } == true
     }
 
     private var actionBar: some View {
         HStack(spacing: 10) {
             actionBtn(item.isIncident ? "编辑排查" : "编辑需求", "pencil") { vm.openDemandEditor(.details, item: item) }
+                .workspaceKeyboardControl("workspace-detail-edit-" + item.id, enabled: workspaceKeyboard && isolatedExpansion)
             actionBtn("追加变更", "wand.and.stars") { vm.openDemandEditor(.changes, item: item) }
             if item.isIncident && item.status == .completed {
                 actionBtn("恢复排查", "arrow.uturn.backward") { vm.reopenIncident(item) }
-            } else if canRequestAcceptance {
+            } else if vm.canRequestAcceptance(for: item) {
                 actionBtn(vm.archivingIDs.contains(item.id) ? "正在完成…" : (item.isIncident ? "完结排查" : "确认验收"),
-                          "checkmark.circle") { vm.completeItem(item) }
+                          "checkmark.circle") { vm.completeItem(item, keepWorkspace: workspaceKeyboard && isolatedExpansion) }
+                    .workspaceKeyboardControl("workspace-detail-accept-" + item.id, enabled: workspaceKeyboard && isolatedExpansion)
                     .disabled(vm.archivingIDs.contains(item.id))
             }
             Spacer()
@@ -1260,9 +1370,9 @@ struct ItemCardView: View {
     @ViewBuilder
     private var cardHeader: some View {
         HStack(spacing: 8) {
-            Circle().fill(pcolor).frame(width: 6, height: 6)
-            Text(item.displayTitle)
-                .font(fm.font(14, weight: .semibold))
+            if !showsStickyHeader { Circle().fill(pcolor).frame(width: 6, height: 6) }
+            Text(showsStickyHeader ? "需求详情" : item.displayTitle)
+                .font(fm.font(showsStickyHeader ? 12 : 14, weight: .semibold))
                 .lineLimit(expanded ? nil : 2)
                 .foregroundStyle(theme.current.textPrimary)
             Spacer()
@@ -1282,16 +1392,20 @@ struct ItemCardView: View {
         HStack(spacing: 8) {
             HStack(spacing: 5) {
                 DemandKindBadge(item: item)
-                Text(item.id).font(.system(size: 10, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.secondary).fixedSize()
+                if !showsStickyHeader {
+                    Text(item.id).font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.secondary).fixedSize()
+                }
                 if !item.project.isEmpty {
                     Text("·").foregroundStyle(.tertiary)
                     Text(DemandReminder.singleLine(item.project)).dboardFont(size: 11)
                         .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
-                StatusPill(status: item.status, onTap: {}, onSelect: { vm.cycleToStatus(item.id, target: $0) },
-                           detail: item.demandPhase?.rawValue, canComplete: canRequestAcceptance)
-                    .fixedSize()
+                if !showsStickyHeader {
+                    StatusPill(status: item.status, onTap: {}, onSelect: { vm.cycleToStatus(item.id, target: $0) },
+                               detail: item.demandPhase?.rawValue, canComplete: vm.canRequestAcceptance(for: item))
+                        .fixedSize()
+                }
             }.frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 4) {
                 Button { vm.copyCurrentState(item.id) } label: {
@@ -1421,7 +1535,7 @@ struct ItemCardView: View {
                         Text(s.label)
                         if item.status == s { Image(systemName: "checkmark") }
                     }
-                }.disabled(s == .completed && !canRequestAcceptance)
+                }.disabled(s == .completed && !vm.canRequestAcceptance(for: item))
             }
         }
         Menu("调整优先级") {
@@ -1433,7 +1547,7 @@ struct ItemCardView: View {
         }
         Divider()
         Button(item.isIncident ? "完成" : "确认验收", systemImage: "checkmark.circle") { vm.completeItem(item) }
-            .disabled(!canRequestAcceptance)
+            .disabled(!vm.canRequestAcceptance(for: item))
         Button(role: .destructive) { vm.deleteItem(item) } label: { Label("删除", systemImage: "trash") }
     }
 }
@@ -1787,10 +1901,14 @@ struct FooterView: View {
             EngineStrip()
             LocalAudiServiceMenu()
             Spacer(minLength: 4)
-            Text(vm.syncText.isEmpty ? "本地看板" : vm.syncText)
-                .dboardFont(size: 11).foregroundStyle(vm.syncKind == .fail ? Color.orange : Color.secondary)
-                .lineLimit(1)
+            if [.pending, .syncing, .fail].contains(vm.syncKind) {
+                Text(vm.syncText).dboardFont(size: 11)
+                    .foregroundStyle(vm.syncKind == .fail ? Color.orange : Color.secondary)
+                    .lineLimit(1)
+            }
             Menu {
+                Text(vm.syncText.isEmpty ? "本地看板" : vm.syncText)
+                Divider()
                 Button("刷新看板") { vm.reload() }
                 Button("立即同步钉钉") { vm.doSyncNow() }
                 Button(vm.expandedIDs.isEmpty ? "展开全部需求" : "折叠全部需求") {
@@ -1805,8 +1923,9 @@ struct FooterView: View {
                 }
             } label: { Image(systemName: "ellipsis.circle") }
             .demandMenuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .accessibilityLabel("看板操作与同步状态")
         }
-        .padding(.horizontal, 20).padding(.vertical, 12)
+        .padding(.horizontal, 16).padding(.vertical, 4)
         .background(.bar)
     }
 }

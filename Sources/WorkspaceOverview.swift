@@ -39,7 +39,6 @@ enum WorkspaceDemandQueue {
 struct WorkspaceOverview: View {
     @EnvironmentObject var vm: DBoardViewModel
     @ObservedObject private var recents = DemandQuickOpenRecents.shared
-    @State private var showingAllWaiting = false
     var openDemand: ((DItem, WorkspaceDemandSection) -> Void)? = nil
 
     var body: some View {
@@ -78,18 +77,19 @@ struct WorkspaceOverview: View {
                     Text("暂无待核验、联调或验收的需求")
                         .dboardFont(size: 12).foregroundStyle(.secondary)
                 }
-                ForEach(waiting.prefix(showingAllWaiting ? waiting.count : 4), id: \.id) { item in
+                ForEach(vm.workspaceWaitingExpanded ? waiting : Array(waiting.prefix(4)), id: \.id) { item in
                     if let action = WorkspaceDemandAction.current(for: item) {
                         WorkspaceDemandRow(item: item, detail: action.reason, actionTitle: action.title) {
                             open(item, section: .workflow)
                         }
                         .accessibilityIdentifier("workspace-waiting-" + item.id)
-                        .demandKeyboardID("workspace-waiting-" + item.id)
+                        .workspaceKeyboardControl("workspace-waiting-" + item.id)
+                        .id("workspace-waiting-" + item.id)
                     }
                 }
                 if waiting.count > 4 {
-                    Button(showingAllWaiting ? "收起" : "展开其余 \(waiting.count - 4) 条") {
-                        showingAllWaiting.toggle()
+                    Button(vm.workspaceWaitingExpanded ? "收起" : "展开其余 \(waiting.count - 4) 条") {
+                        vm.workspaceWaitingExpanded.toggle()
                     }
                     .demandButtonStyle(.plain).dboardFont(size: 12)
                 }
@@ -134,19 +134,21 @@ struct WorkspaceOverview: View {
 
 struct WorkspaceDemandRow: View {
     @EnvironmentObject private var vm: DBoardViewModel
+    @EnvironmentObject private var theme: ThemeManager
     let item: DItem
     let detail: String
     var actionTitle: String? = nil
     let open: () -> Void
 
     var body: some View {
+        let selected = vm.selectedID == item.id
         Button(action: open) {
             HStack(spacing: 8) {
                 Circle().fill(item.priority.color).frame(width: 5, height: 5).accessibilityHidden(true)
                 Text(item.id).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.displayTitle).dboardFont(size: 13, weight: .medium).lineLimit(2)
-                    Text(detail).dboardFont(size: 11).foregroundStyle(.secondary).lineLimit(2)
+                    Text(detail).dboardFont(size: 11).foregroundStyle(theme.current.textPrimary.opacity(0.76)).lineLimit(2)
                 }
                 Spacer(minLength: 4)
                 if let actionTitle {
@@ -155,13 +157,17 @@ struct WorkspaceDemandRow: View {
                 Image(systemName: "chevron.right").dboardFont(size: 10).foregroundStyle(.tertiary)
                     .accessibilityHidden(true)
             }
-            .padding(.horizontal, 8).padding(.vertical, 7)
-            .background(vm.selectedID == item.id ? Color.accentColor.opacity(0.12) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 7))
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background {
+                if selected {
+                    RoundedRectangle(cornerRadius: 7).fill(theme.current.accentPrimary.opacity(0.14))
+                    RoundedRectangle(cornerRadius: 7).strokeBorder(theme.current.accentPrimary.opacity(0.56), lineWidth: 1)
+                }
+            }
             .contentShape(Rectangle())
         }
         .demandButtonStyle(.plain)
-        .accessibilityAddTraits(vm.selectedID == item.id ? .isSelected : [])
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -171,24 +177,12 @@ struct WorkspaceDemandDetail: View {
     var body: some View {
         Group {
             if let id = vm.selectedID, let item = vm.items.first(where: { $0.id == id }) {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack {
-                        Text(item.id).font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary)
-                        Spacer()
-                        Button("独立打开", systemImage: "macwindow") {
-                            vm.openWorkspaceDemandWindow(item, section: vm.workspaceDemandSection)
-                        }
-                        .demandButtonStyle(.plain)
-                        .accessibilityIdentifier("workspace-detach-demand")
-                        Button { vm.selectedID = nil } label: { Image(systemName: "xmark") }
-                            .demandButtonStyle(.plain).accessibilityLabel("清除需求选中")
-                    }.padding(.horizontal, 20).padding(.vertical, 12)
-                    Divider()
-                    WorkspaceDemandScroll(item: item, section: vm.workspaceDemandSection,
-                                          reveal: vm.workspaceDetailReveal, isolatedExpansion: true,
-                                          prioritizesWorkflow: true)
-                        .id(item.id)
-                }
+                WorkspaceDemandScroll(item: item, section: vm.workspaceDemandSection,
+                                      reveal: vm.workspaceDetailReveal, isolatedExpansion: true,
+                                      workspaceKeyboard: true, detach: {
+                    vm.openWorkspaceDemandWindow(item, section: vm.workspaceDemandSection)
+                }, close: { vm.selectedID = nil })
+                .id(item.id)
             } else if let id = vm.selectedID,
                       let record = vm.demandArchives.records.first(where: { $0.id == id }) {
                 ScrollView {
@@ -206,29 +200,92 @@ struct WorkspaceDemandDetail: View {
 }
 
 struct WorkspaceDemandScroll: View {
+    @EnvironmentObject private var vm: DBoardViewModel
     let item: DItem
     let section: WorkspaceDemandSection
     var reveal: UUID? = nil
     let isolatedExpansion: Bool
-    var prioritizesWorkflow = false
+    var workspaceKeyboard = false
+    var detach: (() -> Void)? = nil
+    var close: (() -> Void)? = nil
+    @State private var workflowJump: UUID?
+
+    static func keyboardActions(for item: DItem) -> [String] {
+        let inline: [String]
+        switch item.demandPhase {
+        case .changeReview: inline = ["integration-confirm-started-"]
+        case .integrating: inline = ["integration-pass-", "integration-record-"]
+        case .waitingAcceptance: inline = ["workspace-detail-accept-"]
+        default: inline = []
+        }
+        return (["workspace-detail-action-"] + inline + ["workspace-detail-edit-"]).map { $0 + item.id }
+    }
 
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView {
-                ItemCardView(item: item, isolatedExpansion: isolatedExpansion,
-                             prioritizesWorkflow: prioritizesWorkflow || section == .workflow,
-                             scrollsToWorkflow: section == .workflow, detailReveal: reveal)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, isolatedExpansion ? 0 : 12)
-                    .id(WorkspaceDemandSection.overview)
+            VStack(spacing: 0) {
+                if isolatedExpansion {
+                    header { workflowJump = UUID() }
+                    Divider()
+                }
+                ScrollView {
+                    ItemCardView(item: item, isolatedExpansion: isolatedExpansion,
+                                 prioritizesWorkflow: workspaceKeyboard || section == .workflow || workflowJump != nil,
+                                 scrollsToWorkflow: section == .workflow || workflowJump != nil,
+                                 detailReveal: workflowJump ?? reveal, workspaceKeyboard: workspaceKeyboard,
+                                 showsStickyHeader: isolatedExpansion)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, isolatedExpansion ? 0 : 12)
+                        .id(WorkspaceDemandSection.overview)
+                }
+                .accessibilityIdentifier("workspace-detail-scroll")
             }
-            .task(id: reveal) {
-                guard section == .workflow || reveal != nil else { return }
+            .onChange(of: reveal) { _, _ in workflowJump = nil }
+            .task(id: workflowJump ?? reveal) {
+                let jumping = workflowJump != nil
+                guard jumping || section == .workflow || reveal != nil else { return }
                 await Task.yield()
                 guard !Task.isCancelled else { return }
-                proxy.scrollTo(section, anchor: .top)
+                proxy.scrollTo(jumping ? WorkspaceDemandSection.workflow : section, anchor: .top)
             }
         }
+    }
+
+    private func header(showWorkflow: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 8) {
+                Text(item.id).font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(.secondary)
+                Text(item.displayTitle).dboardFont(size: 15, weight: .semibold).lineLimit(2)
+                    .help(item.displayTitle)
+                Spacer(minLength: 4)
+                if let detach {
+                    Button(action: detach) { Image(systemName: "macwindow") }
+                        .demandButtonStyle(.plain).help("独立打开").accessibilityLabel("独立打开")
+                        .accessibilityIdentifier("workspace-detach-demand")
+                }
+                if let close {
+                    Button(action: close) { Image(systemName: "xmark") }
+                        .demandButtonStyle(.plain).help("关闭详情").accessibilityLabel("关闭详情")
+                }
+            }
+            HStack(spacing: 8) {
+                StatusPill(status: item.status, onTap: {}, onSelect: {
+                    vm.cycleToStatus(item.id, target: $0, keepWorkspace: workspaceKeyboard)
+                }, detail: item.demandPhase?.rawValue, canComplete: vm.canRequestAcceptance(for: item))
+                Spacer(minLength: 4)
+                Button {
+                    showWorkflow()
+                } label: {
+                    Label(WorkspaceDemandAction.current(for: item)?.title ?? "需求操作", systemImage: "arrow.down")
+                        .dboardFont(size: 12, weight: .medium)
+                }
+                .demandButtonStyle(WorkspaceActionStyle())
+                .workspaceKeyboardControl("workspace-detail-action-" + item.id, enabled: workspaceKeyboard)
+                .accessibilityIdentifier("workspace-detail-action-" + item.id)
+            }
+        }
+        .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 9)
+        .accessibilityIdentifier("workspace-detail-header-" + item.id)
     }
 }
 

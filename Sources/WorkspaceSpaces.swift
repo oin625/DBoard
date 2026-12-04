@@ -25,13 +25,16 @@ struct WorkspaceSpacePager<Main: View, Personal: View>: View {
     let main: Main
     let personal: Personal
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let showsSpacePicker: Bool
 
-    init(spaces: WorkspaceSpaces, @ViewBuilder main: () -> Main, @ViewBuilder personal: () -> Personal) {
-        self.spaces = spaces; self.main = main(); self.personal = personal()
+    init(spaces: WorkspaceSpaces, showsSpacePicker: Bool = false,
+         @ViewBuilder main: () -> Main, @ViewBuilder personal: () -> Personal) {
+        self.spaces = spaces; self.showsSpacePicker = showsSpacePicker
+        self.main = main(); self.personal = personal()
     }
     var body: some View {
         VStack(spacing: 0) {
-            WorkspaceSpacePicker(selection: spaces.binding)
+            if showsSpacePicker { WorkspaceSpacePicker(selection: spaces.binding) }
             GeometryReader { geometry in
                 HStack(spacing: 0) {
                     main.frame(width: geometry.size.width, height: geometry.size.height)

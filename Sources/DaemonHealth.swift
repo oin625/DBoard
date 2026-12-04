@@ -177,7 +177,7 @@ struct EngineStrip: View {
 
     private var summaryText: String {
         if let w = health.worst, let p = w.problem { return p }
-        if let w = health.worst, w.state == .unknown { return "引擎状态未知" }
+        if health.worst == nil || health.worst?.state == .unknown { return "引擎状态未知" }
         return "引擎正常"
     }
 
@@ -189,16 +189,26 @@ struct EngineStrip: View {
     var body: some View {
         Button { showDetail.toggle(); health.refresh() } label: {
             HStack(spacing: 5) {
-                ForEach(health.engines) { e in
-                    Circle()
-                        .fill(e.id == "sync" ? (syncActionColor ?? stateColor(e.state)) : stateColor(e.state))
-                        .frame(width: 5, height: 5)
+                let quiet = health.worst == nil || health.worst?.state == .ok
+                if quiet && syncActionColor == nil {
+                    Circle().fill(.secondary.opacity(0.65)).frame(width: 5, height: 5)
+                } else {
+                    ForEach(health.engines) { e in
+                        Circle()
+                            .fill(e.id == "sync" ? (syncActionColor ?? stateColor(e.state)) : stateColor(e.state))
+                            .frame(width: 5, height: 5)
+                    }
                 }
-                Text(summaryText).dboardFont(size: 11).foregroundStyle(summaryColor).lineLimit(1)
+                if !quiet {
+                    Text(summaryText).dboardFont(size: 11).foregroundStyle(summaryColor).lineLimit(1)
+                }
             }
+            .frame(minWidth: 24, minHeight: 22)
             .contentShape(Rectangle())
         }
         .buttonStyle(DBoardPlainButtonStyle())
+        .accessibilityLabel(summaryText)
+        .help(summaryText)
         .popover(isPresented: $showDetail, arrowEdge: .top) {
             EngineDetailPanel(health: health, stateColor: stateColor)
         }

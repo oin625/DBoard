@@ -123,14 +123,14 @@ final class DemandWindowKeyboardNavigation {
         guard !event.modifierFlags.contains(.shift) else { return event }
         if allowsKindSwitching, [UInt16(123), 124].contains(event.keyCode),
            !isEditing(window.firstResponder), !(window.firstResponder is NSControl) {
-            let kinds = descendants(root).compactMap { $0 as? DemandKeyboardActionView }
-                .filter { $0.keyboardIdentifier.hasPrefix("demand-kind-") && isAvailable($0) }
+            let kinds = Self.descendants(root).compactMap { $0 as? DemandKeyboardActionView }
+                .filter { $0.keyboardIdentifier.hasPrefix("demand-kind-") && Self.isAvailable($0) }
                 .sorted { $0.convert($0.bounds, to: root).minX < $1.convert($1.bounds, to: root).minX }
             if kinds.count > 1 {
                 let current = kinds.firstIndex { $0.selected } ?? 0
                 let index = (current + (event.keyCode == 124 ? 1 : -1) + kinds.count) % kinds.count
                 let target = kinds[index]
-                focus(target, window: window)
+                Self.focus(target, window: window)
                 target.activate()
                 // Switching the form may replace SwiftUI nodes. Reacquire its selected control.
                 DispatchQueue.main.async { [weak self] in
@@ -152,7 +152,7 @@ final class DemandWindowKeyboardNavigation {
         guard event.keyCode == 125 || event.keyCode == 126 else { return event }
         // Text and native selectors retain their own cursor and selection behavior.
         if isEditing(window.firstResponder) || window.firstResponder is NSControl { return event }
-        let scrolls = descendants(root).compactMap { $0 as? NSScrollView }.filter {
+        let scrolls = Self.descendants(root).compactMap { $0 as? NSScrollView }.filter {
             !$0.isHiddenOrHasHiddenAncestor && !$0.visibleRect.isEmpty &&
             ($0.documentView?.bounds.height ?? 0) > $0.contentView.bounds.height + 1
         }
@@ -172,18 +172,25 @@ final class DemandWindowKeyboardNavigation {
 
     @discardableResult
     func focusControl(identifier: String) -> Bool {
-        guard let window, let root = window.contentView,
+        guard let window else { return false }
+        return Self.focusControl(identifier: identifier, in: window)
+    }
+
+    @discardableResult
+    static func focusControl(identifier: String, in window: NSWindow, workspaceOnly: Bool = false) -> Bool {
+        guard let root = window.contentView,
               let target = descendants(root).compactMap({ $0 as? DemandKeyboardActionView })
-                .first(where: { $0.keyboardIdentifier == identifier && isAvailable($0) }) else { return false }
+                .first(where: { $0.keyboardIdentifier == identifier && isAvailable($0) && (!workspaceOnly || $0.workspaceControl) })
+        else { return false }
         return focus(target, window: window)
     }
 
     func focusableControls() -> [NSView] {
         guard preferences.tabNavigationEnabled, let root = window?.contentView else { return [] }
-        let all = descendants(root)
-        let actions = all.compactMap { $0 as? DemandKeyboardActionView }.filter(isAvailable)
+        let all = Self.descendants(root)
+        let actions = all.compactMap { $0 as? DemandKeyboardActionView }.filter(Self.isAvailable)
         let controls = all.filter { view in
-            guard isAvailable(view) else { return false }
+            guard Self.isAvailable(view) else { return false }
             if let action = view as? DemandKeyboardActionView {
                 return !allowsKindSwitching || !action.keyboardIdentifier.hasPrefix("demand-kind-") || action.selected
             }
@@ -230,13 +237,13 @@ final class DemandWindowKeyboardNavigation {
         // Some native controls decline first responder when macOS keyboard access is disabled.
         for offset in 0..<controls.count {
             let index = (start + (backwards ? -offset : offset) + controls.count) % controls.count
-            if focus(controls[index], window: window) { return true }
+            if Self.focus(controls[index], window: window) { return true }
         }
         return false
     }
 
     @discardableResult
-    private func focus(_ target: NSView, window: NSWindow) -> Bool {
+    private static func focus(_ target: NSView, window: NSWindow) -> Bool {
         guard window.makeFirstResponder(target) else { return false }
         (target as? DemandKeyboardActionView)?.revealFocusRing()
         // Reveal the control through every enclosing scroll view.
@@ -259,8 +266,8 @@ final class DemandWindowKeyboardNavigation {
     private func followPointerFocus(_ event: NSEvent) {
         guard let window, event.window === window, window.isVisible, window.attachedSheet == nil,
               let root = window.contentView else { return }
-        let targets = descendants(root).compactMap { $0 as? DemandKeyboardActionView }.filter { target in
-            guard isAvailable(target) else { return false }
+        let targets = Self.descendants(root).compactMap { $0 as? DemandKeyboardActionView }.filter { target in
+            guard Self.isAvailable(target) else { return false }
             let point = target.convert(event.locationInWindow, from: nil)
             return target.visibleRect.contains(point)
         }
@@ -279,12 +286,12 @@ final class DemandWindowKeyboardNavigation {
         return false
     }
 
-    private func isAvailable(_ view: NSView) -> Bool {
+    private static func isAvailable(_ view: NSView) -> Bool {
         !view.isHiddenOrHasHiddenAncestor && view.alphaValue > 0 && view.frame.width > 0 &&
         view.frame.height > 0 && ((view as? DemandKeyboardActionView)?.enabled ?? true)
     }
 
-    private func displayView(_ view: NSView) -> NSView {
+    private static func displayView(_ view: NSView) -> NSView {
         if let scroll = view.enclosingScrollView, scroll.documentView === view { return scroll }
         return view
     }
@@ -292,7 +299,7 @@ final class DemandWindowKeyboardNavigation {
     /// Group controls by their containing document. Scrolling cannot change the order,
     /// and fixed footer buttons follow all fields in the form, including offscreen fields.
     private func navigationPath(_ view: NSView, in root: NSView) -> [(view: NSView, frame: NSRect)] {
-        let display = displayView(view)
+        let display = Self.displayView(view)
         var scopes: [NSView] = []
         var ancestor = display.superview
         while let parent = ancestor {
@@ -310,7 +317,7 @@ final class DemandWindowKeyboardNavigation {
         }
     }
 
-    private func descendants(_ view: NSView) -> [NSView] {
+    private static func descendants(_ view: NSView) -> [NSView] {
         [view] + view.subviews.flatMap(descendants)
     }
 }

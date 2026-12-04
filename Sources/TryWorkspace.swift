@@ -1,6 +1,20 @@
 import SwiftUI
 import AppKit
 
+struct WorkspaceToolbarSpacePicker: View {
+    @ObservedObject var spaces: WorkspaceSpaces
+
+    var body: some View {
+        Picker("空间", selection: spaces.binding) {
+            ForEach(DBoardSpace.allCases, id: \.self) { space in Text(space.title).tag(space) }
+        }
+        .labelsHidden()
+        .pickerStyle(.segmented)
+        .fixedSize()
+        .accessibilityIdentifier("workspace-space-picker")
+    }
+}
+
 struct WorkspaceSpacePicker: View {
     @Binding var selection: DBoardSpace
     @EnvironmentObject private var theme: ThemeManager

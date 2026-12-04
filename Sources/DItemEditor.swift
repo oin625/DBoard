@@ -752,7 +752,7 @@ extension DBoardViewModel {
     }
 
     /// 完成：先保存完整历史，确认成功后才移出当前需求，避免丢数据。
-    func completeItem(_ item: DItem) {
+    func completeItem(_ item: DItem, keepWorkspace: Bool = false) {
         guard !archivingIDs.contains(item.id), saveReminder(item.id), saveReleaseDrafts(item.id) else { return }
         if let completionRequest { completionRequest(item); return }
         guard let original = DItemStore.blockText(id: item.id),
@@ -781,13 +781,13 @@ extension DBoardViewModel {
                     guard DItemStore.blockText(id: fresh.id) == original else {
                         self.flash("核验期间需求已变化，请重新确认后完成"); return
                     }
-                    self.completeValidatedItem(fresh, original: original)
+                    self.completeValidatedItem(fresh, original: original, keepWorkspace: keepWorkspace)
                 } catch { self.flash(error.localizedDescription) }
             }
         }
     }
 
-    private func completeValidatedItem(_ item: DItem, original: [String]) {
+    private func completeValidatedItem(_ item: DItem, original: [String], keepWorkspace: Bool) {
         guard archiveJournal.readable else { flash("归档恢复记录无法读取，已停止操作；请先核对本地记录"); return }
         var existing = archiveJournal.entries[item.id].flatMap { $0.state == .removed ? nil : $0 }
         if let entry = existing, entry.original != original {
@@ -825,7 +825,7 @@ extension DBoardViewModel {
         guard DItemStore.blockText(id: item.id) == original else {
             flash("确认期间需求已变化，请刷新后重新完成"); return
         }
-        if let entry = existing, entry.state == .uploaded { finishArchive(entry); return }
+        if let entry = existing, entry.state == .uploaded { finishArchive(entry, keepWorkspace: keepWorkspace); return }
         guard DemandCodeReviews.checked(item).canAcceptDemand else {
             flash("确认期间联调结论已失效，请重新核验代码版本"); return
         }
@@ -847,12 +847,12 @@ extension DBoardViewModel {
             DispatchQueue.main.async {
                 self.archivingIDs.remove(item.id)
                 if let error { self.flash(error); return }
-                self.finishArchive(entry)
+                self.finishArchive(entry, keepWorkspace: keepWorkspace)
             }
         }
     }
 
-    private func finishArchive(_ original: ArchiveJournal.Entry) {
+    private func finishArchive(_ original: ArchiveJournal.Entry, keepWorkspace: Bool) {
         var entry = original; entry.state = .uploaded
         guard archiveJournal.save(entry) else { flash("远端已写入，但恢复凭证保存失败；本地需求保留，请先核对"); return }
         guard DItemStore.delete(id: entry.id, expected: entry.original) != nil else {
@@ -861,10 +861,16 @@ extension DBoardViewModel {
         }
         entry.state = .removed
         _ = archiveJournal.save(entry)
+        if keepWorkspace, selectedID == entry.id { rememberWorkspaceKeyboardRow(entry.id) }
         demandArchives.reloadLocal()
         markSelfWrite(); reload(); scheduleSync()
-        if let record = demandArchives.records.first(where: { $0.item.id == entry.id }) { focusArchive(record) }
-        else { showDemands(.completed) }
+        if keepWorkspace {
+            if selectedID == entry.id { selectedID = nil }
+        } else if let record = demandArchives.records.first(where: { $0.item.id == entry.id }) {
+            focusArchive(record)
+        } else {
+            showDemands(.completed)
+        }
         showFeedback("已完成，完整记录可在「已完成」中查看")
     }
 }

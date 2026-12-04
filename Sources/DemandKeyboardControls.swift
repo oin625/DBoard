@@ -4,6 +4,7 @@ import QuartzCore
 
 private struct DemandKeyboardIdentifierKey: EnvironmentKey { static let defaultValue = "" }
 private struct DemandKeyboardSelectionKey: EnvironmentKey { static let defaultValue = false }
+private struct WorkspaceKeyboardControlKey: EnvironmentKey { static let defaultValue = false }
 
 extension EnvironmentValues {
     var demandKeyboardIdentifier: String {
@@ -14,17 +15,22 @@ extension EnvironmentValues {
         get { self[DemandKeyboardSelectionKey.self] }
         set { self[DemandKeyboardSelectionKey.self] = newValue }
     }
+    var workspaceKeyboardControl: Bool {
+        get { self[WorkspaceKeyboardControlKey.self] }
+        set { self[WorkspaceKeyboardControlKey.self] = newValue }
+    }
 }
 
 /// Keep the original button rendering and mouse behavior, and expose the same action to the keyboard.
 struct DemandKeyboardButtonStyle<Base: ButtonStyle>: PrimitiveButtonStyle {
     let base: Base
     @Environment(\.demandFloatingCanvas) private var enabled
+    @Environment(\.workspaceKeyboardControl) private var workspaceControl
 
     func makeBody(configuration: Configuration) -> some View {
         pointerButton(configuration)
             .overlay {
-                if enabled {
+                if enabled || workspaceControl {
                     DemandKeyboardActionTarget(action: configuration.trigger)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -44,6 +50,7 @@ struct DemandKeyboardPrimitiveButtonStyle<Base: PrimitiveButtonStyle>: Primitive
     let base: Base
     @EnvironmentObject private var theme: ThemeManager
     @Environment(\.demandFloatingCanvas) private var enabled
+    @Environment(\.workspaceKeyboardControl) private var workspaceControl
 
     func makeBody(configuration: Configuration) -> some View {
         pointerButton(configuration)
@@ -51,7 +58,7 @@ struct DemandKeyboardPrimitiveButtonStyle<Base: PrimitiveButtonStyle>: Primitive
             .tint(Base.self == BorderedProminentButtonStyle.self
                   ? theme.current.controlAccent : theme.current.accentPrimary)
             .overlay {
-                if enabled {
+                if enabled || workspaceControl {
                     DemandKeyboardActionTarget(action: configuration.trigger)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -105,6 +112,9 @@ extension View {
     func demandKeyboardID(_ id: String) -> some View {
         environment(\.demandKeyboardIdentifier, id)
     }
+    func workspaceKeyboardControl(_ id: String, enabled: Bool = true) -> some View {
+        demandKeyboardID(id).environment(\.workspaceKeyboardControl, enabled)
+    }
     func demandKeyboardSelected(_ selected: Bool) -> some View {
         environment(\.demandKeyboardSelected, selected)
     }
@@ -136,10 +146,16 @@ private struct DemandKeyboardActionTarget: NSViewRepresentable {
     @Environment(\.demandKeyboardIdentifier) private var identifier
     @Environment(\.demandKeyboardSelected) private var selected
     @Environment(\.dboardFocusColor) private var focusColor
+    @Environment(\.workspaceKeyboardControl) private var workspaceControl
 
-    func makeNSView(context: Context) -> DemandKeyboardActionView { DemandKeyboardActionView() }
+    func makeNSView(context: Context) -> DemandKeyboardActionView {
+        let view = DemandKeyboardActionView()
+        view.workspaceControl = workspaceControl
+        return view
+    }
     func updateNSView(_ view: DemandKeyboardActionView, context: Context) {
         view.action = action
+        view.workspaceControl = workspaceControl
         view.tabNavigationEnabled = preferences.tabNavigationEnabled
         view.enabled = enabled
         view.keyboardIdentifier = identifier
@@ -183,13 +199,14 @@ final class DemandKeyboardActionView: NSView {
     var tabNavigationEnabled = false {
         didSet {
             guard tabNavigationEnabled != oldValue else { return }
-            if !tabNavigationEnabled {
+            if !tabNavigationEnabled && !workspaceControl {
                 ringHide?.cancel(); ringHide = nil; ringVisible = false
             }
             updateRing()
         }
     }
     var keyboardIdentifier = ""
+    var workspaceControl = false
     var selected = false
     var focusColor = NSColor.systemBlue {
         didSet { updateRing() }
@@ -202,7 +219,7 @@ final class DemandKeyboardActionView: NSView {
 
     override var acceptsFirstResponder: Bool {
         enabled && !isHiddenOrHasHiddenAncestor &&
-            (tabNavigationEnabled || keyboardIdentifier.hasPrefix("demand-kind-"))
+            (workspaceControl || tabNavigationEnabled || keyboardIdentifier.hasPrefix("demand-kind-"))
     }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
@@ -226,7 +243,7 @@ final class DemandKeyboardActionView: NSView {
     }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if let window, !(window is DemandWorkspaceWindow) {
+        if let window, !workspaceControl, !(window is DemandWorkspaceWindow) {
             DemandWindowKeyboardNavigation.installForSheet(window)
         } else if window == nil {
             ringHide?.cancel()
@@ -238,7 +255,7 @@ final class DemandKeyboardActionView: NSView {
     }
     override func keyDown(with event: NSEvent) {
         if [UInt16(36), 76, 49].contains(event.keyCode) {
-            activate()
+            if !workspaceControl || !event.isARepeat { activate() }
         } else { super.keyDown(with: event) }
     }
 
@@ -251,10 +268,11 @@ final class DemandKeyboardActionView: NSView {
 
     /// Only the visual hint expires; Enter and the next Tab still use this control's focus.
     func revealFocusRing() {
-        guard hasFocus, tabNavigationEnabled else { return }
+        guard hasFocus, workspaceControl || tabNavigationEnabled else { return }
         ringHide?.cancel()
         ringVisible = true
         updateRing()
+        if workspaceControl { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.ringVisible = false
@@ -266,7 +284,7 @@ final class DemandKeyboardActionView: NSView {
     }
 
     private func updateRing(animated: Bool = false) {
-        guard tabNavigationEnabled else {
+        guard workspaceControl || tabNavigationEnabled else {
             layer?.removeAnimation(forKey: "keyboard-focus-opacity")
             layer?.borderWidth = 0
             layer?.opacity = 0
