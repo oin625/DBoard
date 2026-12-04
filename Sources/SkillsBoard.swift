@@ -50,6 +50,7 @@ struct SkillItem: Identifiable {
     var publicMember = false
     var catalogCategory: String?
     var catalogSummary: String?
+    var categoryStorageKey: String { publicMember ? "public::" + dir : dir }
     var libraryDescription: String { catalogSummary ?? desc }
     var governanceStatus = ""
     var agentSources: [String] {
@@ -285,7 +286,7 @@ final class SkillsViewModel: ObservableObject {
 
     /// 改某个 skill 的分类。仅写覆盖表, 不触碰 skill 目录与文件。
     func assign(_ item: SkillItem, to category: String) {
-        overrides[item.dir] = category
+        overrides[item.categoryStorageKey] = category
         saveOverrides()
         applyOverridesInPlace()
         actionMsg = "\(item.dir) → \(category)"
@@ -293,7 +294,7 @@ final class SkillsViewModel: ObservableObject {
 
     /// 恢复某个 skill 为内置规则判定的分类
     func resetCategory(_ item: SkillItem) {
-        overrides.removeValue(forKey: item.dir)
+        overrides.removeValue(forKey: item.categoryStorageKey)
         saveOverrides()
         applyOverridesInPlace()
         actionMsg = "\(item.dir) 已恢复默认分类"
@@ -312,7 +313,7 @@ final class SkillsViewModel: ObservableObject {
         let n = new.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !n.isEmpty, n != old, !Self.tailCategories.contains(old) else { return }
         // 原本靠内置规则落在 old 的 skill, 也要显式钉到新名字, 否则会弹回旧分类
-        for i in items where i.category == old { overrides[i.dir] = n }
+        for i in items where i.category == old { overrides[i.categoryStorageKey] = n }
         for (k, v) in overrides where v == old { overrides[k] = n }
         customCategories.removeAll { $0 == old }
         if !customCategories.contains(n) && !assignableCategories.contains(n) {
@@ -337,7 +338,7 @@ final class SkillsViewModel: ObservableObject {
     private func applyOverridesInPlace() {
         for idx in items.indices {
             let it = items[idx]
-            items[idx].category = overrides[it.dir] ?? it.catalogCategory ?? Self.categorize(it.dir)
+            items[idx].category = overrides[it.categoryStorageKey] ?? it.catalogCategory ?? Self.categorize(it.dir)
         }
     }
 
@@ -358,7 +359,8 @@ final class SkillsViewModel: ObservableObject {
 
     /// 筛选条固定展示顺序 —— 之前按数量降序, 每次扫描数量一变顺序就重排, 视觉上一直在跳。
     /// 顺序按"日常使用频度"手工排定, 与数量无关。
-    static let categoryOrder = ["TMYC", "Luban", "钉钉", "开发工具", "开发方法论",
+    static let categoryOrder = ["通用开发指导", "开发分析与辅助", "业务开发与排查", "设计与可视化",
+                                "文档、钉钉与知识", "本机与连接工具", "养车卫士专用", "资讯与调研", "TMYC", "Luban", "钉钉", "开发工具", "开发方法论",
                                 "设计/动画", "浏览器", "信息获取", "知识库",
                                 "个人效率", "元技能", "其他"]
 
@@ -483,7 +485,7 @@ final class SkillsViewModel: ObservableObject {
                     var m = it
                     let idName = m.name.isEmpty ? m.dir : m.name
                     m.codexDisabled = self.codexDisabledNames.contains(idName)
-                    m.category = self.overrides[m.dir] ?? m.catalogCategory ?? Self.categorize(m.dir)
+                    m.category = self.overrides[m.categoryStorageKey] ?? m.catalogCategory ?? Self.categorize(m.dir)
                     return m
                 }
                 self.loading = false

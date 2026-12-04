@@ -169,12 +169,8 @@ struct SkillsBoardView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 5) {
                 sideButton("公共库", icon: "square.stack.3d.up", count: vm.publicItems.count,
-                    selected: !vm.showAssetLibrary && vm.libraryScope == "公共库" && !vm.favoritesOnly) {
+                    selected: !vm.showAssetLibrary && vm.libraryScope == "公共库") {
                         vm.selectLibrary("公共库")
-                    }
-                sideButton("常用", icon: "star", count: vm.currentItems.filter { vm.favorites.contains($0.id) }.count,
-                    selected: vm.favoritesOnly) {
-                        vm.selectLibrary("全部技能"); vm.favoritesOnly = true; vm.selectionID = nil
                     }
                 Text("Agent 独立技能").dboardFont(size: 11, weight: .medium)
                     .foregroundStyle(theme.current.textSecondary).padding(.horizontal, 10).padding(.top, 14)
@@ -188,32 +184,6 @@ struct SkillsBoardView: View {
                     selected: vm.showAssetLibrary) {
                         vm.selectLibrary("留存与兼容")
                     }
-                HStack {
-                    Text("分类").dboardFont(size: 11, weight: .medium)
-                        .foregroundStyle(theme.current.textSecondary)
-                    Spacer()
-                    Button { newCategoryName = ""; showNewCategory = true } label: {
-                        Image(systemName: "plus").frame(width: 30, height: 30).contentShape(Rectangle())
-                    }.buttonStyle(DBoardPlainButtonStyle()).accessibilityLabel("新建分类")
-                }.padding(.top, 20).padding(.horizontal, 10)
-                ForEach(vm.categories.filter { $0.0 != "全部" }, id: \.0) { category in
-                    sideButton(category.0, icon: nil, count: category.1,
-                        selected: vm.categoryFilter == category.0) {
-                            vm.categoryFilter = category.0; vm.assetLimit = 40; vm.selectionID = nil
-                        }
-                        .contextMenu {
-                            Button("重命名分类") { renameCategory = category.0; renameText = category.0 }
-                            Button("移除分类") { vm.deleteCategory(category.0); vm.categoryFilter = "全部" }
-                        }
-                }
-                ForEach(vm.customCategories.filter { !vm.categories.map(\.0).contains($0) }, id: \.self) { category in
-                    sideButton(category, icon: nil, count: 0, selected: vm.categoryFilter == category) {
-                        vm.categoryFilter = category
-                    }.contextMenu {
-                        Button("重命名分类") { renameCategory = category; renameText = category }
-                        Button("移除分类") { vm.deleteCategory(category); vm.categoryFilter = "全部" }
-                    }
-                }
             }.padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 20)
         }
     }
@@ -245,7 +215,7 @@ struct SkillsBoardView: View {
         VStack(alignment: .leading, spacing: 14) {
             filters
             HStack {
-                Text(vm.favoritesOnly ? "常用技能" : vm.scopeTitle)
+                Text(vm.scopeTitle)
                     .dboardFont(size: 14, weight: .semibold)
                 Text("\(vm.matchedItems.count)").dboardFont(size: 12)
                     .foregroundStyle(theme.current.textSecondary)
@@ -307,29 +277,57 @@ struct SkillsBoardView: View {
                 .background(theme.current.cardFill, in: RoundedRectangle(cornerRadius: 11))
                 .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(theme.current.separator.opacity(0.5), lineWidth: 1) }
             HStack(spacing: 12) {
-                Menu {
-                    ForEach(vm.sourceOptions, id: \.self) { source in
-                        Button(source) { vm.sourceFilter = source; vm.assetLimit = 40 }
-                    }
-                } label: {
-                    Label(vm.sourceFilter, systemImage: "line.3.horizontal.decrease")
-                        .dboardFont(size: 11)
-                }.menuStyle(.borderlessButton).fixedSize()
                 if popoverMode {
                     Menu {
                         Button("公共库") { vm.selectLibrary("公共库") }
                         ForEach(SkillsViewModel.agentOrder, id: \.self) { agent in
-                            Button(agent + " 独立") { vm.selectLibrary(agent) }
+                            Button(agent + " 独立技能") { vm.selectLibrary(agent) }
                         }
-                        Button("常用") { vm.switchScope(assetLibrary: false); vm.favoritesOnly = true }
-                        Button("本地留存") { vm.switchScope(assetLibrary: true) }
-                        Divider()
-                        ForEach(vm.categories, id: \.0) { category in
-                            Button(category.0) { vm.categoryFilter = category.0 }
-                        }
-                    } label: { Text("分类").dboardFont(size: 11) }.menuStyle(.borderlessButton)
+                        Button("留存与兼容") { vm.selectLibrary("留存与兼容") }
+                    } label: { Text(vm.scopeTitle).dboardFont(size: 11) }
+                        .menuStyle(.borderlessButton).fixedSize()
                 }
+                Menu {
+                    ForEach(vm.categories, id: \.0) { category in
+                        Button {
+                            vm.categoryFilter = category.0; vm.assetLimit = 40
+                        } label: {
+                            if vm.categoryFilter == category.0 {
+                                Label("\(category.0)（\(category.1)）", systemImage: "checkmark")
+                            } else { Text("\(category.0)（\(category.1)）") }
+                        }
+                    }
+                    Divider()
+                    Button("新建分类…") { newCategoryName = ""; showNewCategory = true }
+                    Menu("管理分类") {
+                        ForEach(vm.categories.filter { $0.0 != "全部" }, id: \.0) { category in
+                            Menu(category.0) {
+                                Button("重命名…") { renameCategory = category.0; renameText = category.0 }
+                                Button("移除分类") { vm.deleteCategory(category.0); vm.categoryFilter = "全部" }
+                            }
+                        }
+                    }
+                } label: {
+                    Label(vm.categoryFilter == "全部" ? "全部分类" : vm.categoryFilter, systemImage: "line.3.horizontal.decrease")
+                        .dboardFont(size: 11)
+                }.menuStyle(.borderlessButton).fixedSize()
+                Button {
+                    vm.favoritesOnly.toggle(); vm.assetLimit = 40
+                } label: {
+                    Label("仅常用", systemImage: vm.favoritesOnly ? "star.fill" : "star")
+                        .dboardFont(size: 11)
+                }.buttonStyle(.bordered)
+                    .tint(vm.favoritesOnly ? theme.current.accentPrimary : nil)
+                    .accessibilityValue(vm.favoritesOnly ? "已开启" : "已关闭")
                 Spacer()
+                if vm.libraryScope != "公共库" && vm.sourceOptions.count > 2 {
+                    Menu {
+                        ForEach(vm.sourceOptions, id: \.self) { source in
+                            Button(source) { vm.sourceFilter = source; vm.assetLimit = 40 }
+                        }
+                    } label: { Text(vm.sourceFilter).dboardFont(size: 11) }
+                        .menuStyle(.borderlessButton).fixedSize()
+                }
             }
         }
     }

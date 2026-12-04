@@ -14,6 +14,19 @@ final class SkillLibraryTests: XCTestCase {
                   enabled: enabled, category: "开发工具", sources: [source])
     }
 
+    func testPublicCategoryIgnoresLegacyOverrideAndKeepsNewAssignments() {
+        let vm = model()
+        var shared = skill("code-review", source: "公共库")
+        shared.publicMember = true; shared.catalogCategory = "通用开发指导"
+        vm.items = [shared]
+        vm.overrides["code-review"] = "其他"
+        vm.assign(shared, to: "自定义审查")
+        XCTAssertEqual(vm.items[0].category, "自定义审查")
+        XCTAssertEqual(vm.overrides["code-review"], "其他")
+        vm.resetCategory(vm.items[0])
+        XCTAssertEqual(vm.items[0].category, "通用开发指导")
+    }
+
     func testReturningToScopeRestoresSearchCategoryAndSelection() {
         let vm = model()
         vm.selectLibrary("公共库")
