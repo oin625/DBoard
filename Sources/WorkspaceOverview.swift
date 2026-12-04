@@ -44,7 +44,6 @@ struct WorkspaceOverview: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            workspaceQueue
             HStack(spacing: 0) {
                 metric("紧急", vm.urgentCount, symbol: "bolt.fill", color: vm.urgentCount > 0 ? .red : .secondary) {
                     vm.showDemands(.urgent)
@@ -64,6 +63,7 @@ struct WorkspaceOverview: View {
             OverviewDemandSection { open($0, section: .overview) }
             TodaySection(compactWhenEmpty: true)
             CockpitSection()
+            workspaceQueue
         }
         .padding(.top, 18).padding(.bottom, 20)
     }
