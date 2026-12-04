@@ -1,0 +1,16 @@
+Sources/WorkspaceOverview.swift
+  h_6bb6240c74d11f 32-34,73,100,102-103
+Tests/DesktopWorkspaceTests.swift
+  h_6bb6240c74d11f 7,19-20,23-31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4632740f23b89631ec82d4b56a5cf5d2f3924ca4",
+  "prompts": {},
+  "humans": {
+    "h_6bb6240c74d11f": {
+      "author": "zhouzihan <zzh02513336@taobao.com>"
+    }
+  }
+}
