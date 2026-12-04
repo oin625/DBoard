@@ -4,6 +4,7 @@ import AppKit
 struct SkillsBoardView: View {
     @EnvironmentObject var vm: SkillsViewModel
     @EnvironmentObject var theme: ThemeManager
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var refreshOnAppear = true
     var popoverMode = false
     var initialSelection: String? = nil
@@ -56,6 +57,7 @@ struct SkillsBoardView: View {
         .frame(minWidth: popoverMode ? 0 : 760, minHeight: popoverMode ? 0 : 540)
         .background { DemandCanvasBackground() }
         .dboardThemeAccent()
+        .transaction { if reduceMotion { $0.animation = nil } }
         .overlay(alignment: .top) {
             if !popoverMode {
                 SkillHeaderDragArea().frame(height: 16)
@@ -91,6 +93,9 @@ struct SkillsBoardView: View {
                 environmentLoaded = true
                 envVM.scan()
             }
+        }
+        .onChange(of: vm.matchedItems.map(\.id)) { _, identities in
+            if let selected = vm.selectionID, !identities.contains(selected) { vm.selectionID = nil }
         }
         .onExitCommand {
             if vm.selectionID != nil { vm.selectionID = nil; listFocused = true }
@@ -473,6 +478,10 @@ HStack(spacing: 8) {
                             Button("恢复默认分类") { vm.resetCategory(item) }
                         } label: { Text(item.category).dboardFont(size: 12) }
                             .menuStyle(.borderlessButton).fixedSize()
+                    }
+                    if item.codexDisabled {
+                        Text("Codex 配置已禁用此技能（其他 Agent 状态需分别核对）")
+                            .dboardFont(size: 12).foregroundStyle(theme.current.textSecondary)
                     }
                     if item.divergentDefinitions {
                         Text("同名技能存在不同定义，请核对文件来源后调用。").dboardFont(size: 12).foregroundStyle(.orange)

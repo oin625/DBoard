@@ -14,6 +14,21 @@ final class SkillLibraryTests: XCTestCase {
                   enabled: enabled, category: "开发工具", sources: [source])
     }
 
+    func testReturningToScopeRestoresSearchCategoryAndSelection() {
+        let vm = model()
+        vm.selectLibrary("公共库")
+        vm.search = "review"; vm.categoryFilter = "开发"; vm.selectionID = "code-review"
+        vm.selectLibrary("Qwen")
+        XCTAssertEqual(vm.search, "")
+        vm.search = "luban"
+        vm.selectLibrary("公共库")
+        XCTAssertEqual(vm.search, "review")
+        XCTAssertEqual(vm.categoryFilter, "开发")
+        XCTAssertEqual(vm.selectionID, "code-review")
+        vm.selectLibrary("Qwen")
+        XCTAssertEqual(vm.search, "luban")
+    }
+
     func testPublicScopeSeparatesIndependentAndRetiredEntries() {
         let vm = model()
         var shared = skill("shared", source: "公共库")
@@ -221,6 +236,10 @@ final class SkillLibraryTests: XCTestCase {
             SkillItem(dir: "design", path: directory.path, name: "design",
                       desc: "设计清晰、自然的桌面应用布局和交互。", category: "设计/动画", sources: ["插件"])
         ]
+        if ProcessInfo.processInfo.environment["DBOARD_REAL_SKILLS"] == "1" {
+            vm.items = SkillsViewModel.performScan()
+            vm.selectLibrary("公共库")
+        }
         vm.toggleFavorite(vm.items[0])
         vm.toggleFavorite(vm.items[1])
         let domain = "SkillLibraryPreview-" + UUID().uuidString
