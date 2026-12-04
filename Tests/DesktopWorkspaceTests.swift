@@ -61,16 +61,18 @@ final class DesktopWorkspaceTests: XCTestCase {
         try XCTUnwrap(control("workspace-demand-open-D101")).activate()
         settle()
         XCTAssertEqual(vm.selectedID, "D101")
-        XCTAssertNotNil(control("demand-list-toggle-D101"))
-        XCTAssertNil(control("demand-list-toggle-D102"))
+        XCTAssertNotNil(control("workspace-detail-action-D101"))
+        XCTAssertNil(control("workspace-detail-action-D102"))
+        XCTAssertNil(control("demand-list-toggle-D101"))
         XCTAssertNil(vm.demandEditor)
         XCTAssertTrue(vm.expandedIDs.isEmpty)
 
         try XCTUnwrap(control("workspace-demand-open-D102")).activate()
         settle()
         XCTAssertEqual(vm.selectedID, "D102")
-        XCTAssertNil(control("demand-list-toggle-D101"))
-        XCTAssertNotNil(control("demand-list-toggle-D102"))
+        XCTAssertNil(control("workspace-detail-action-D101"))
+        XCTAssertNotNil(control("workspace-detail-action-D102"))
+        XCTAssertNil(control("demand-list-toggle-D102"))
 
         vm.items[0].workflow = DemandWorkflow(scopeHash: String(repeating: "0", count: 64))
         vm.items[1].workflow = DemandWorkflow(scopeHash: vm.items[1].executionScope,
@@ -156,7 +158,7 @@ final class DesktopWorkspaceTests: XCTestCase {
         vm.paletteRun()
         settle()
         XCTAssertEqual(vm.selectedID, "D139")
-        XCTAssertNotNil(control("demand-list-toggle-D139"))
+        XCTAssertNotNil(control("workspace-detail-action-D139"))
         let offset = try XCTUnwrap(vm.workspaceOffsets[.demands])
         XCTAssertGreaterThan(offset, 500)
 

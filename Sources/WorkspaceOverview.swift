@@ -237,8 +237,7 @@ struct WorkspaceDemandScroll: View {
                                  prioritizesWorkflow: workspaceKeyboard || section == .workflow || workflowJump != nil,
                                  workflowBeforeSummary: workflowBeforeSummary,
                                  scrollsToWorkflow: section == .workflow || workflowJump != nil,
-                                 detailReveal: workflowJump ?? reveal, workspaceKeyboard: workspaceKeyboard,
-                                 showsStickyHeader: isolatedExpansion)
+                                 workspaceKeyboard: workspaceKeyboard, showsStickyHeader: isolatedExpansion)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, isolatedExpansion ? 0 : 12)
                         .opacity(fadesContent && !reduceMotion && !didRevealContent ? 0.76 : 1)
@@ -289,6 +288,10 @@ struct WorkspaceDemandScroll: View {
                 StatusPill(status: item.status, onTap: {}, onSelect: {
                     vm.cycleToStatus(item.id, target: $0, keepWorkspace: workspaceKeyboard)
                 }, detail: item.demandPhase?.rawValue, canComplete: vm.canRequestAcceptance(for: item))
+                if let deadline = item.deadlineLabel {
+                    Text(deadline).dboardFont(size: 11).monospacedDigit()
+                        .foregroundStyle(item.isUrgent ? Color.red : Color.secondary)
+                }
                 Spacer(minLength: 4)
                 Button {
                     showWorkflow()

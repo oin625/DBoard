@@ -48,6 +48,9 @@ final class DemandDetailWindowTests: XCTestCase {
         XCTAssertEqual(vm.demandEditor?.item.id, selected.id)
         XCTAssertTrue(vm.demandEditorInWindow)
         XCTAssertTrue(vm.expandedIDs.isEmpty, "Detail expansion must not change the home list")
+        let controls = descendants(try XCTUnwrap(detail.contentView)).compactMap { $0 as? DemandKeyboardActionView }
+        XCTAssertTrue(controls.contains { $0.keyboardIdentifier == "workspace-detail-action-D881" })
+        XCTAssertFalse(controls.contains { $0.keyboardIdentifier == "demand-list-toggle-D881" })
         try snapshot(detail, name: "demand-only")
         let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: detail.windowNumber,

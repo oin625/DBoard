@@ -1248,12 +1248,11 @@ struct ItemCardView: View {
     var prioritizesWorkflow = false
     var workflowBeforeSummary = false
     var scrollsToWorkflow = false
-    var detailReveal: UUID? = nil
     var workspaceKeyboard = false
     var showsStickyHeader = false
     @State private var detailExpanded = true
     @State private var hovered = false
-    var expanded: Bool { isolatedExpansion ? detailExpanded : vm.expandedIDs.contains(item.id) }
+    var expanded: Bool { showsStickyHeader || (isolatedExpansion ? detailExpanded : vm.expandedIDs.contains(item.id)) }
     var pcolor: Color { item.priority.color }
     var projC: Color { .secondary }
     var showDesc: Bool { !item.title.isEmpty && item.title != "（待补充）" && item.title != item.displayTitle }
@@ -1272,9 +1271,6 @@ struct ItemCardView: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: expanded)
         .onHover { hovered = $0 }
         .onChange(of: expanded) { _, open in if !open { showingAllProgress = false } }
-        .onChange(of: detailReveal) { _, _ in
-            if scrollsToWorkflow { detailExpanded = true }
-        }
     }
 
     @ViewBuilder
@@ -1293,6 +1289,7 @@ struct ItemCardView: View {
         VStack(alignment: .leading, spacing: 6) {
             if expanded && workflowBeforeSummary { workflowActions.padding(.bottom, 6) }
             VStack(alignment: .leading, spacing: 6) {
+                if !showsStickyHeader {
                     Button {
                         if isolatedExpansion { detailExpanded.toggle() }
                         else {
@@ -1311,19 +1308,20 @@ struct ItemCardView: View {
                                 WorkspaceCardPointerArea(activate: { detailExpanded.toggle() }).accessibilityHidden(true)
                             }
                         }
-                    cardMeta
-                    DemandReminderView(item: item)
-                    if let version = item.version {
-                        Label("\(version.label) · 基于 \(version.parentID)「\(version.parentTitle)」", systemImage: "arrow.triangle.branch")
-                            .dboardFont(size: 11).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if let link = item.reqFlow {
-                        ReqFlowLinkedRequirementView(link: link, flow: vm.reqFlow) {
-                            BizMapBoardWindowController.shared.showRequirement(link: link)
-                        }
+                }
+                cardMeta
+                DemandReminderView(item: item)
+                if let version = item.version {
+                    Label("\(version.label) · 基于 \(version.parentID)「\(version.parentTitle)」", systemImage: "arrow.triangle.branch")
+                        .dboardFont(size: 11).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let link = item.reqFlow {
+                    ReqFlowLinkedRequirementView(link: link, flow: vm.reqFlow) {
+                        BizMapBoardWindowController.shared.showRequirement(link: link)
                     }
                 }
+            }
                 if vm.archivingIDs.contains(item.id) {
                     HStack(spacing: 8) { ProgressView().controlSize(.small); Text("归档处理中…").dboardFont(size: 11) }
                 }
@@ -1399,9 +1397,9 @@ struct ItemCardView: View {
     @ViewBuilder
     private var cardHeader: some View {
         HStack(spacing: 8) {
-            if !showsStickyHeader { Circle().fill(pcolor).frame(width: 6, height: 6) }
-            Text(showsStickyHeader ? "需求详情" : item.displayTitle)
-                .font(fm.font(showsStickyHeader ? 12 : 14, weight: .semibold))
+            Circle().fill(pcolor).frame(width: 6, height: 6)
+            Text(item.displayTitle)
+                .font(fm.font(14, weight: .semibold))
                 .lineLimit(expanded ? nil : 2)
                 .foregroundStyle(theme.current.textPrimary)
             Spacer()
