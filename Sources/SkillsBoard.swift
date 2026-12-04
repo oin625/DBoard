@@ -126,6 +126,26 @@ final class SkillsViewModel: ObservableObject {
     @Published var showAssetLibrary = false
     @Published var libraryScope = "公共库"
     @Published var selectionID: String?
+    @Published var collapsedCategories: Set<String> = []
+    @Published var mapExpandedScopes: Set<String> = []
+    func isCategoryCollapsed(_ category: String) -> Bool {
+        collapsedCategories.contains(libraryScope + "::" + category)
+    }
+    func toggleCategory(_ category: String) {
+        let key = libraryScope + "::" + category
+        if collapsedCategories.contains(key) { collapsedCategories.remove(key) }
+        else { collapsedCategories.insert(key) }
+    }
+    func categoryCounts(for scope: String) -> [(String, Int)] {
+        let base = scope == "公共库" || scope == "CloudCLI" ? publicItems
+            : (scope == "留存与兼容" ? assetItems : independentItems(for: scope))
+        let grouped = Dictionary(grouping: base, by: \.category)
+        return grouped.map { ($0.key, $0.value.count) }.sorted {
+            let a = Self.categoryOrder.firstIndex(of: $0.0) ?? 999
+            let b = Self.categoryOrder.firstIndex(of: $1.0) ?? 999
+            return a == b ? $0.0 < $1.0 : a < b
+        }
+    }
     private struct NavigationState {
         var search: String
         var category: String
@@ -452,6 +472,13 @@ final class SkillsViewModel: ObservableObject {
         let category: String
         let items: [SkillItem]
         let total: Int
+    }
+    func moveSelection(by step: Int) {
+        let visible = filteredGroups.filter { !isCategoryCollapsed($0.category) }.flatMap(\.items)
+        guard !visible.isEmpty else { return }
+        let index = visible.firstIndex { $0.id == selectionID }
+        let next = index.map { min(max($0 + step, 0), visible.count - 1) } ?? (step > 0 ? 0 : visible.count - 1)
+        selectionID = visible[next].id
     }
     var filteredGroups: [CategoryGroup] {
         let visible = Dictionary(grouping: filtered, by: \.category)

@@ -10,6 +10,7 @@ struct SkillsBoardView: View {
     var initialSelection: String? = nil
     @FocusState private var searchFocused: Bool
     @FocusState private var listFocused: Bool
+    @State private var showMap = true
     @State private var boardTab: BoardTab = .skills
     @StateObject private var envVM = AgentEnvViewModel()
     @State private var environmentLoaded = false
@@ -27,7 +28,14 @@ struct SkillsBoardView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            if boardTab == .skills {
+            if boardTab == .skills && showMap && !popoverMode {
+                SkillRelationshipMap { scope, category in
+                    vm.selectLibrary(scope)
+                    vm.categoryFilter = category
+                    vm.selectionID = nil
+                    showMap = false
+                }
+            } else if boardTab == .skills {
                 HStack(alignment: .top, spacing: 0) {
                     if !popoverMode { sidebar.frame(width: 180) }
                     if popoverMode, let selected {
@@ -83,7 +91,7 @@ struct SkillsBoardView: View {
             if vm.actionMsg == message { withAnimation { vm.actionMsg = "" } }
         }
         .onAppear {
-            if let initialSelection { vm.selectionID = initialSelection }
+            if let initialSelection { vm.selectionID = initialSelection; showMap = false }
             guard refreshOnAppear else { return }
             vm.loadOverrides()
             vm.refreshIfNeeded()
@@ -100,6 +108,7 @@ struct SkillsBoardView: View {
         .onExitCommand {
             if vm.selectionID != nil { vm.selectionID = nil; listFocused = true }
             else if !vm.search.isEmpty { vm.search = "" }
+            else if !showMap && !popoverMode { showMap = true }
             else if !popoverMode { NSApp.keyWindow?.performClose(nil) }
         }
         .alert("新建分类", isPresented: $showNewCategory) {
@@ -132,6 +141,12 @@ struct SkillsBoardView: View {
                     .foregroundStyle(theme.current.textSecondary)
             }
             Spacer()
+            if boardTab == .skills && !popoverMode {
+                Picker("浏览方式", selection: $showMap) {
+                    Text("关系图").tag(true)
+                    Text("技能列表").tag(false)
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 170)
+            }
             Menu {
                 ForEach(BoardTab.allCases.filter { $0 != .skills }, id: \.self) { tab in
                     Button(tab.rawValue) { withAnimation { boardTab = tab } }
@@ -225,7 +240,8 @@ struct SkillsBoardView: View {
                     .dboardFont(size: 11).foregroundStyle(theme.current.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            List(selection: $vm.selectionID) {
+            ScrollViewReader { scroll in
+            List {
                 if vm.filtered.isEmpty {
                     VStack(spacing: 10) {
                         if vm.loading { ProgressView(); Text("正在读取本地技能") }
@@ -242,20 +258,26 @@ struct SkillsBoardView: View {
                 } else {
                     ForEach(vm.filteredGroups) { group in
                         Section {
+                            if !vm.isCategoryCollapsed(group.category) {
                             ForEach(group.items) { item in
-                                card(item).tag(item.id)
+                                card(item).id(item.id)
                                     .listRowSeparator(.hidden)
                                     .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))
                                     .listRowBackground(Color.clear)
                             }
+                            }
                         } header: {
+                            Button { vm.toggleCategory(group.category) } label: {
                             HStack(spacing: 8) {
+                                Image(systemName: vm.isCategoryCollapsed(group.category) ? "chevron.right" : "chevron.down").dboardFont(size: 10)
                                 Text(group.category).dboardFont(size: 12, weight: .semibold)
                                 Text("\(group.total)").dboardFont(size: 11).monospacedDigit()
                                 Spacer()
                             }.foregroundStyle(theme.current.textSecondary)
                                 .padding(.top, 12).padding(.bottom, 6)
-                                .textCase(nil)
+                                .textCase(nil).contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                                .accessibilityLabel(group.category + (vm.isCategoryCollapsed(group.category) ? "，展开分类" : "，收起分类"))
                         }
                     }
                     if vm.canLoadMore {
@@ -264,7 +286,14 @@ struct SkillsBoardView: View {
                     }
                 }
             }.listStyle(.plain).scrollContentBackground(.hidden).focused($listFocused)
-                .background(SkillListSelectionAppearance())
+                .onMoveCommand { direction in
+                    if direction == .up { vm.moveSelection(by: -1) }
+                    else if direction == .down { vm.moveSelection(by: 1) }
+                }
+                .onChange(of: vm.selectionID) { _, id in
+                    if let id { scroll.scrollTo(id) }
+                }
+            }
         }.padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 14)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -352,7 +381,7 @@ struct SkillsBoardView: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text(item.displayName).dboardFont(size: 13, weight: .semibold)
                     .foregroundStyle(theme.current.textPrimary).lineLimit(1)
-                    .truncationMode(.tail).padding(.trailing, 28)
+                    .truncationMode(.tail).padding(.trailing, 46)
                 Text(vm.note(for: item).isEmpty ? (item.libraryDescription.isEmpty ? "暂无用途说明" : item.libraryDescription) : vm.note(for: item))
                     .dboardFont(size: 12).lineSpacing(3)
                     .foregroundStyle(theme.current.textSecondary).lineLimit(2).padding(.trailing, 24)
@@ -361,15 +390,18 @@ struct SkillsBoardView: View {
                 .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
                 .background(isSelected ? theme.current.accentPrimary.opacity(0.09) : Color.clear,
                             in: RoundedRectangle(cornerRadius: 6))
-                .overlay(alignment: .leading) {
-                    if isSelected {
-                        RoundedRectangle(cornerRadius: 2).fill(theme.current.accentPrimary)
-                            .frame(width: 3).padding(.vertical, 8)
-                    }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 6)
+                        .strokeBorder(isSelected ? theme.current.accentPrimary.opacity(0.35) : Color.clear, lineWidth: 1)
                 }
                 .contentShape(RoundedRectangle(cornerRadius: 6))
         }.buttonStyle(DBoardPlainButtonStyle())
             .overlay(alignment: .topTrailing) {
+                HStack(spacing: 0) {
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill").dboardFont(size: 12)
+                        .foregroundStyle(theme.current.accentPrimary).accessibilityHidden(true)
+                }
                 Button { vm.toggleFavorite(item) } label: {
                     Image(systemName: vm.favorites.contains(item.id) ? "star.fill" : "star")
                         .dboardFont(size: 12)
@@ -377,6 +409,7 @@ struct SkillsBoardView: View {
                         .frame(width: 36, height: 36).contentShape(Rectangle())
                 }.buttonStyle(DBoardPlainButtonStyle()).padding(5)
                     .accessibilityLabel(vm.favorites.contains(item.id) ? "取消常用" : "设为常用")
+                }
             }
             .contextMenu {
                 Button(vm.favorites.contains(item.id) ? "取消常用" : "设为常用") { vm.toggleFavorite(item) }
@@ -619,33 +652,3 @@ private struct SkillDocumentText: View {
     }
 }
 
-/// Keep native list navigation and focus while drawing selection once in the skill row.
-private struct SkillListSelectionAppearance: NSViewRepresentable {
-    final class Probe: NSView {
-        func configure() {
-            var ancestor = superview
-            while let container = ancestor {
-                if let table = tableView(in: container) {
-                    table.selectionHighlightStyle = .none
-                    return
-                }
-                ancestor = container.superview
-            }
-        }
-        private func tableView(in view: NSView) -> NSTableView? {
-            if let table = view as? NSTableView { return table }
-            for child in view.subviews {
-                if let table = tableView(in: child) { return table }
-            }
-            return nil
-        }
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            DispatchQueue.main.async { [weak self] in self?.configure() }
-        }
-    }
-    func makeNSView(context: Context) -> Probe { Probe() }
-    func updateNSView(_ view: Probe, context: Context) {
-        DispatchQueue.main.async { [weak view] in view?.configure() }
-    }
-}

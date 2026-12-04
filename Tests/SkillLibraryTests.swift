@@ -14,6 +14,43 @@ final class SkillLibraryTests: XCTestCase {
                   enabled: enabled, category: "开发工具", sources: [source])
     }
 
+    func testKeyboardSelectionSkipsCollapsedCategories() {
+        let vm = model()
+        var first = skill("first"); first.category = "通用开发指导"
+        var second = skill("second"); second.category = "业务开发与排查"
+        vm.items = [first, second]
+        vm.toggleCategory("通用开发指导")
+        vm.moveSelection(by: 1)
+        XCTAssertEqual(vm.selectionID, second.id)
+        vm.moveSelection(by: -1)
+        XCTAssertEqual(vm.selectionID, second.id)
+    }
+
+    func testCollapsedCategoriesAreIndependentAndRestoreOnReturn() {
+        let vm = model()
+        vm.selectLibrary("公共库")
+        vm.toggleCategory("开发")
+        XCTAssertTrue(vm.isCategoryCollapsed("开发"))
+        vm.selectLibrary("Qwen")
+        XCTAssertFalse(vm.isCategoryCollapsed("开发"))
+        vm.selectLibrary("公共库")
+        XCTAssertTrue(vm.isCategoryCollapsed("开发"))
+        vm.toggleCategory("开发")
+        XCTAssertFalse(vm.isCategoryCollapsed("开发"))
+    }
+
+    func testMapCategoryCountsDoNotCountPublicSkillsAsAgentIndependent() {
+        let vm = model()
+        var shared = skill("shared", source: "公共库")
+        shared.publicMember = true; shared.category = "开发"
+        shared.sources += ["Qwen"]
+        var own = skill("own", source: "Qwen"); own.category = "公司工具"
+        vm.items = [shared, own]
+        XCTAssertEqual(vm.categoryCounts(for: "公共库").first?.1, 1)
+        XCTAssertEqual(vm.categoryCounts(for: "CloudCLI").first?.1, 1)
+        XCTAssertEqual(vm.categoryCounts(for: "Qwen").first?.0, "公司工具")
+    }
+
     func testEveryScopeGroupsItsOwnSearchResultsByCategory() {
         let vm = model()
         var a = skill("review", source: "公共库"); a.publicMember = true; a.category = "通用开发指导"
@@ -283,9 +320,12 @@ final class SkillLibraryTests: XCTestCase {
             ("library-light", CGFloat(1060), NSAppearance.Name.aqua, Optional<String>.none),
             ("detail-light", CGFloat(1060), NSAppearance.Name.aqua, Optional("code-review")),
             ("detail-min", CGFloat(760), NSAppearance.Name.aqua, Optional("code-review")),
-            ("library-dark", CGFloat(1060), NSAppearance.Name.darkAqua, Optional<String>.none)
+            ("library-dark", CGFloat(1060), NSAppearance.Name.darkAqua, Optional<String>.none),
+            ("map-min", CGFloat(760), NSAppearance.Name.aqua, Optional<String>.none),
+            ("map-expanded", CGFloat(1060), NSAppearance.Name.aqua, Optional<String>.none)
         ] {
             NSApp.appearance = NSAppearance(named: appearance)
+            vm.mapExpandedScopes = name == "map-expanded" ? ["公共库", "Qwen"] : []
             let host = NSHostingController(rootView:
                 SkillsBoardView(refreshOnAppear: false, initialSelection: selection)
                     .environmentObject(vm).environmentObject(theme).environmentObject(font)
