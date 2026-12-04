@@ -1,0 +1,20 @@
+Sources/DBoardView.swift
+  h_6bb6240c74d11f 1312-1321,1435,1445-1462,1464-1465
+Sources/DemandQuickOpen.swift
+  h_6bb6240c74d11f 263-272,280,284-301,303-304,312-314,316,482,512
+Sources/DemandReminder.swift
+  h_6bb6240c74d11f 63-65,78,84,92-100,103,105,112
+Tests/DemandQuickOpenTests.swift
+  h_6bb6240c74d11f 179-217
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "39a3248243e28231695bf7af40baca825effa1ab",
+  "prompts": {},
+  "humans": {
+    "h_6bb6240c74d11f": {
+      "author": "zhouzihan <zzh02513336@taobao.com>"
+    }
+  }
+}
