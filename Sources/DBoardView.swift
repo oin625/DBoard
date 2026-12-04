@@ -1246,6 +1246,7 @@ struct ItemCardView: View {
     var appearDelay: Double = 0
     var isolatedExpansion = false
     var prioritizesWorkflow = false
+    var workflowBeforeSummary = false
     var scrollsToWorkflow = false
     var detailReveal: UUID? = nil
     var workspaceKeyboard = false
@@ -1290,6 +1291,7 @@ struct ItemCardView: View {
 
     private var cardBody: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if expanded && workflowBeforeSummary { workflowActions.padding(.bottom, 6) }
             VStack(alignment: .leading, spacing: 6) {
                     Button {
                         if isolatedExpansion { detailExpanded.toggle() }
@@ -1326,7 +1328,7 @@ struct ItemCardView: View {
                     HStack(spacing: 8) { ProgressView().controlSize(.small); Text("归档处理中…").dboardFont(size: 11) }
                 }
                 if expanded {
-                    if prioritizesWorkflow { workflowActions.id(WorkspaceDemandSection.workflow) }
+                    if prioritizesWorkflow && !workflowBeforeSummary { workflowActions.id(WorkspaceDemandSection.workflow) }
                     DemandContextView(item: item)
                     cardDetails
                     IncidentResultView(item: item)

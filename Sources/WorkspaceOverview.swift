@@ -225,6 +225,7 @@ struct WorkspaceDemandScroll: View {
     }
 
     var body: some View {
+        let workflowBeforeSummary = workspaceKeyboard && section == .workflow
         ScrollViewReader { proxy in
             VStack(spacing: 0) {
                 if isolatedExpansion {
@@ -234,6 +235,7 @@ struct WorkspaceDemandScroll: View {
                 ScrollView {
                     ItemCardView(item: item, isolatedExpansion: isolatedExpansion,
                                  prioritizesWorkflow: workspaceKeyboard || section == .workflow || workflowJump != nil,
+                                 workflowBeforeSummary: workflowBeforeSummary,
                                  scrollsToWorkflow: section == .workflow || workflowJump != nil,
                                  detailReveal: workflowJump ?? reveal, workspaceKeyboard: workspaceKeyboard,
                                  showsStickyHeader: isolatedExpansion)
@@ -244,7 +246,10 @@ struct WorkspaceDemandScroll: View {
                 }
                 .accessibilityIdentifier("workspace-detail-scroll")
             }
-            .onChange(of: reveal) { _, _ in workflowJump = nil }
+            .onChange(of: reveal) { _, _ in
+                workflowJump = nil
+                if workspaceKeyboard { proxy.scrollTo(WorkspaceDemandSection.overview, anchor: .top) }
+            }
             .task {
                 await Task.yield()
                 guard !Task.isCancelled else { return }
@@ -254,10 +259,11 @@ struct WorkspaceDemandScroll: View {
             }
             .task(id: workflowJump ?? reveal) {
                 let jumping = workflowJump != nil
-                guard jumping || section == .workflow || reveal != nil else { return }
+                guard jumping || (!workspaceKeyboard && (section == .workflow || reveal != nil)) else { return }
                 await Task.yield()
                 guard !Task.isCancelled else { return }
-                proxy.scrollTo(jumping ? WorkspaceDemandSection.workflow : section, anchor: .top)
+                let target = workflowBeforeSummary ? .overview : (jumping ? .workflow : section)
+                proxy.scrollTo(target, anchor: .top)
             }
         }
     }

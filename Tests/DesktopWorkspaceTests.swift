@@ -81,7 +81,14 @@ final class DesktopWorkspaceTests: XCTestCase {
         settle()
         XCTAssertEqual(vm.selectedID, "D101")
         XCTAssertEqual(vm.workspaceDemandSection, .workflow)
-        XCTAssertNotNil(control("integration-confirm-started-D101"))
+        let workflowControl = try XCTUnwrap(control("integration-confirm-started-D101"))
+        let detailScroll = try XCTUnwrap(workflowControl.enclosingScrollView)
+        let detailDocument = try XCTUnwrap(detailScroll.documentView)
+        let visible = detailScroll.documentVisibleRect
+        let top = detailDocument.isFlipped ? visible.minY : visible.maxY
+        let documentTop = detailDocument.isFlipped ? detailDocument.bounds.minY : detailDocument.bounds.maxY
+        XCTAssertEqual(top, documentTop, accuracy: 1, "A queue selection starts with its actions at the top")
+        XCTAssertTrue(visible.contains(workflowControl.convert(workflowControl.bounds, to: detailDocument)))
         try XCTUnwrap(control("workspace-waiting-D102")).activate()
         settle()
         XCTAssertEqual(vm.selectedID, "D102")
