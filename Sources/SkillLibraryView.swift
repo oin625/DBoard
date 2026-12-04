@@ -7,7 +7,8 @@ struct SkillsBoardView: View {
     var refreshOnAppear = true
     var popoverMode = false
     var initialSelection: String? = nil
-    @State private var selectedID: String?
+    @FocusState private var searchFocused: Bool
+    @FocusState private var listFocused: Bool
     @State private var boardTab: BoardTab = .skills
     @StateObject private var envVM = AgentEnvViewModel()
     @State private var environmentLoaded = false
@@ -20,7 +21,7 @@ struct SkillsBoardView: View {
         case skills = "技能库", mcp = "MCP", hooks = "Hooks", agents = "Agents", memory = "Context"
     }
 
-    private var selected: SkillItem? { vm.items.first { $0.id == selectedID } }
+    private var selected: SkillItem? { vm.items.first { $0.id == vm.selectionID } }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -29,14 +30,21 @@ struct SkillsBoardView: View {
                 HStack(alignment: .top, spacing: 0) {
                     if !popoverMode { sidebar.frame(width: 180) }
                     if popoverMode, let selected {
-                        SkillLibraryDetail(item: selected, close: { selectedID = nil }).id(selected.id)
+                        SkillLibraryDetail(item: selected, close: { vm.selectionID = nil }).id(selected.id)
                     } else {
                         library
-                        if let selected {
-                            SkillLibraryDetail(item: selected, close: { selectedID = nil })
-                                .id(selected.id).frame(width: 350)
-                                .transition(.move(edge: .trailing).combined(with: .opacity))
-                        }
+                        Group {
+                            if let selected {
+                                SkillLibraryDetail(item: selected, close: { vm.selectionID = nil; listFocused = true })
+                                    .id(selected.id)
+                            } else {
+                                VStack(spacing: 12) {
+                                    Image(systemName: "doc.text.magnifyingglass").font(.system(size: 28))
+                                    Text("选择技能查看用途与来源").font(.callout)
+                                }.foregroundStyle(theme.current.textSecondary)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }
+                        }.frame(width: 300)
                     }
                 }
             } else {
@@ -48,7 +56,6 @@ struct SkillsBoardView: View {
         .frame(minWidth: popoverMode ? 0 : 760, minHeight: popoverMode ? 0 : 540)
         .background { DemandCanvasBackground() }
         .dboardThemeAccent()
-        .focusEffectDisabled()
         .overlay(alignment: .top) {
             if !popoverMode {
                 SkillHeaderDragArea().frame(height: 16)
@@ -74,7 +81,7 @@ struct SkillsBoardView: View {
             if vm.actionMsg == message { withAnimation { vm.actionMsg = "" } }
         }
         .onAppear {
-            selectedID = initialSelection
+            if let initialSelection { vm.selectionID = initialSelection }
             guard refreshOnAppear else { return }
             vm.loadOverrides()
             vm.refreshIfNeeded()
@@ -86,7 +93,7 @@ struct SkillsBoardView: View {
             }
         }
         .onExitCommand {
-            if selectedID != nil { withAnimation { selectedID = nil } }
+            if vm.selectionID != nil { vm.selectionID = nil; listFocused = true }
             else if !vm.search.isEmpty { vm.search = "" }
             else if !popoverMode { NSApp.keyWindow?.performClose(nil) }
         }
@@ -156,18 +163,25 @@ struct SkillsBoardView: View {
     private var sidebar: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 5) {
-                sideButton("全部技能", icon: "square.grid.2x2",
-                    count: vm.currentItems.count,
-                    selected: !vm.showAssetLibrary && !vm.favoritesOnly && vm.categoryFilter == "全部") {
-                        vm.switchScope(assetLibrary: false); selectedID = nil
+                sideButton("公共库", icon: "square.stack.3d.up", count: vm.publicItems.count,
+                    selected: !vm.showAssetLibrary && vm.libraryScope == "公共库" && !vm.favoritesOnly) {
+                        vm.selectLibrary("公共库")
                     }
                 sideButton("常用", icon: "star", count: vm.currentItems.filter { vm.favorites.contains($0.id) }.count,
                     selected: vm.favoritesOnly) {
-                        vm.switchScope(assetLibrary: false); vm.favoritesOnly = true; selectedID = nil
+                        vm.selectLibrary("全部技能"); vm.favoritesOnly = true; vm.selectionID = nil
                     }
-                sideButton("本地留存", icon: "archivebox", count: vm.assetItems.count,
+                Text("Agent 独立技能").dboardFont(size: 11, weight: .medium)
+                    .foregroundStyle(theme.current.textSecondary).padding(.horizontal, 10).padding(.top, 14)
+                ForEach(SkillsViewModel.agentOrder, id: \.self) { agent in
+                    sideButton(agent, icon: "terminal", count: vm.independentItems(for: agent).count,
+                        selected: !vm.showAssetLibrary && vm.libraryScope == agent) {
+                            vm.selectLibrary(agent)
+                        }
+                }
+                sideButton("留存与兼容", icon: "archivebox", count: vm.assetItems.count,
                     selected: vm.showAssetLibrary) {
-                        vm.switchScope(assetLibrary: true); selectedID = nil
+                        vm.selectLibrary("留存与兼容")
                     }
                 HStack {
                     Text("分类").dboardFont(size: 11, weight: .medium)
@@ -180,7 +194,7 @@ struct SkillsBoardView: View {
                 ForEach(vm.categories.filter { $0.0 != "全部" }, id: \.0) { category in
                     sideButton(category.0, icon: nil, count: category.1,
                         selected: vm.categoryFilter == category.0) {
-                            vm.categoryFilter = category.0; vm.assetLimit = 40; selectedID = nil
+                            vm.categoryFilter = category.0; vm.assetLimit = 40; vm.selectionID = nil
                         }
                         .contextMenu {
                             Button("重命名分类") { renameCategory = category.0; renameText = category.0 }
@@ -202,7 +216,7 @@ struct SkillsBoardView: View {
     private func sideButton(_ title: String, icon: String?, count: Int, selected: Bool,
                             action: @escaping () -> Void) -> some View {
         Button {
-            withAnimation(.easeInOut(duration: 0.15)) { action() }
+            action()
         } label: {
             HStack(spacing: 9) {
                 if let icon { Image(systemName: icon).frame(width: 17) }
@@ -226,13 +240,18 @@ struct SkillsBoardView: View {
         VStack(alignment: .leading, spacing: 14) {
             filters
             HStack {
-                Text(vm.favoritesOnly ? "常用技能" : (vm.categoryFilter != "全部" ? vm.categoryFilter : (vm.showAssetLibrary ? "本地留存" : "全部技能")))
+                Text(vm.favoritesOnly ? "常用技能" : vm.scopeTitle)
                     .dboardFont(size: 14, weight: .semibold)
                 Text("\(vm.matchedItems.count)").dboardFont(size: 12)
                     .foregroundStyle(theme.current.textSecondary)
                 Spacer()
             }.foregroundStyle(theme.current.textPrimary)
-            ScrollView {
+            if !vm.showAssetLibrary {
+                Text(vm.libraryScope == "公共库" ? "统一维护 · Qwen 通过共享目录发现；CloudCLI 在 Herdr 新会话传入索引" : "独立目录与插件中的技能；公共技能不重复计数，文件存在不代表会话已加载")
+                    .dboardFont(size: 11).foregroundStyle(theme.current.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            List(selection: $vm.selectionID) {
                 if vm.filtered.isEmpty {
                     VStack(spacing: 10) {
                         if vm.loading { ProgressView(); Text("正在读取本地技能") }
@@ -247,24 +266,33 @@ struct SkillsBoardView: View {
                     }.foregroundStyle(theme.current.textSecondary)
                         .frame(maxWidth: .infinity).padding(.vertical, 60)
                 } else {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: 12)], spacing: 12) {
-                        ForEach(vm.filtered) { card($0) }
-                    }.padding(.bottom, 12)
+                    ForEach(vm.filtered) { item in
+                        card(item).tag(item.id)
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(EdgeInsets(top: 3, leading: 0, bottom: 3, trailing: 0))
+                            .listRowBackground(Color.clear)
+                    }
                     if vm.canLoadMore {
                         Button("显示更多（\(vm.filtered.count) / \(vm.matchedItems.count)）") { vm.loadMoreAssets() }
                             .dboardFont(size: 12).padding(12)
                     }
                 }
-            }
-        }.padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 14)
+            }.listStyle(.plain).scrollContentBackground(.hidden).focused($listFocused)
+        }.padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 14)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private var filters: some View {
         VStack(spacing: 10) {
             HStack(spacing: 9) {
-                Image(systemName: "magnifyingglass").foregroundStyle(theme.current.textSecondary)
+                Button { searchFocused = true } label: {
+                    Image(systemName: "magnifyingglass").foregroundStyle(theme.current.textSecondary)
+                }.buttonStyle(.plain).keyboardShortcut("f", modifiers: .command)
+                    .accessibilityLabel("搜索技能")
                 TextField("查找技能、用途", text: $vm.search).textFieldStyle(.plain).dboardFont(size: 13)
+                    .focused($searchFocused)
+                    .onSubmit { vm.selectionID = vm.filtered.first?.id; listFocused = true }
+
                 if !vm.search.isEmpty {
                     Button { vm.search = "" } label: {
                         Image(systemName: "xmark.circle.fill").frame(width: 26, height: 26)
@@ -284,7 +312,10 @@ struct SkillsBoardView: View {
                 }.menuStyle(.borderlessButton).fixedSize()
                 if popoverMode {
                     Menu {
-                        Button("全部技能") { vm.switchScope(assetLibrary: false) }
+                        Button("公共库") { vm.selectLibrary("公共库") }
+                        ForEach(SkillsViewModel.agentOrder, id: \.self) { agent in
+                            Button(agent + " 独立") { vm.selectLibrary(agent) }
+                        }
                         Button("常用") { vm.switchScope(assetLibrary: false); vm.favoritesOnly = true }
                         Button("本地留存") { vm.switchScope(assetLibrary: true) }
                         Divider()
@@ -299,24 +330,24 @@ struct SkillsBoardView: View {
     }
 
     private func card(_ item: SkillItem) -> some View {
-        let isSelected = selectedID == item.id
+        let isSelected = vm.selectionID == item.id
         return Button {
-            withAnimation(.easeInOut(duration: 0.2)) { selectedID = isSelected ? nil : item.id }
+            vm.selectionID = item.id
         } label: {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 5) {
                 Text(item.displayName).dboardFont(size: 13, weight: .semibold)
                     .foregroundStyle(theme.current.textPrimary).lineLimit(1)
-                    .truncationMode(.middle).padding(.trailing, 28)
+                    .truncationMode(.tail).padding(.trailing, 28)
                 Text(vm.note(for: item).isEmpty ? (item.desc.isEmpty ? "暂无用途说明" : item.desc) : vm.note(for: item))
                     .dboardFont(size: 12).lineSpacing(3)
-                    .foregroundStyle(theme.current.textSecondary).lineLimit(3)
+                    .foregroundStyle(theme.current.textSecondary).lineLimit(2)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 HStack(spacing: 5) {
-                    Text(item.sourceLabels.prefix(2).joined(separator: " · ")).lineLimit(1)
+                    Text(item.identityLabel + " · " + item.sourceLabels.prefix(2).joined(separator: " · ")).lineLimit(1)
                     Spacer(minLength: 2)
                     Text(item.category).lineLimit(1)
                 }.dboardFont(size: 10).foregroundStyle(theme.current.textSecondary)
-            }.padding(15).frame(maxWidth: .infinity, alignment: .leading).frame(height: 145)
+            }.padding(12).frame(maxWidth: .infinity, alignment: .leading).frame(height: 98)
                 .background(theme.current.cardFill, in: RoundedRectangle(cornerRadius: 14))
                 .overlay {
                     RoundedRectangle(cornerRadius: 14)
@@ -397,6 +428,8 @@ struct SkillLibraryDetail: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(item.displayName).dboardFont(size: 17, weight: .semibold).textSelection(.enabled)
+                    Text(item.identityLabel + " · " + item.category)
+                        .dboardFont(size: 11).foregroundStyle(theme.current.textSecondary)
                     if item.name != item.dir && !item.name.isEmpty {
                         Text(item.dir).dboardFont(size: 11).foregroundStyle(theme.current.textSecondary)
                     }
@@ -405,9 +438,7 @@ struct SkillLibraryDetail: View {
                 Button(action: close) { Image(systemName: "xmark").frame(width: 32, height: 32).contentShape(Rectangle()) }
                     .buttonStyle(DBoardPlainButtonStyle()).accessibilityLabel("收起技能详情")
             }.padding(18)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    HStack(spacing: 8) {
+HStack(spacing: 8) {
                         Button { vm.copyInvocation(item, path: path) } label: {
                             Label("复制调用", systemImage: "doc.on.doc").dboardFont(size: 12)
                                 .frame(maxWidth: .infinity).frame(height: 36)
@@ -417,6 +448,9 @@ struct SkillLibraryDetail: View {
                                 .frame(width: 34, height: 34)
                         }.buttonStyle(.bordered).accessibilityLabel("切换常用")
                     }
+                    .padding(.horizontal, 18).padding(.bottom, 12)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
                     VStack(alignment: .leading, spacing: 8) {
                         caption("用途")
                         Text(item.desc.isEmpty ? "SKILL.md 暂无用途说明" : item.desc)
@@ -439,6 +473,9 @@ struct SkillLibraryDetail: View {
                             Button("恢复默认分类") { vm.resetCategory(item) }
                         } label: { Text(item.category).dboardFont(size: 12) }
                             .menuStyle(.borderlessButton).fixedSize()
+                    }
+                    if item.divergentDefinitions {
+                        Text("同名技能存在不同定义，请核对文件来源后调用。").dboardFont(size: 12).foregroundStyle(.orange)
                     }
                     fileSection
                     if !item.problems.isEmpty {

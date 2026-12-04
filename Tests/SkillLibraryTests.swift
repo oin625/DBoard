@@ -4,10 +4,39 @@ import AppKit
 @testable import DBoard
 
 final class SkillLibraryTests: XCTestCase {
-    private func model() -> SkillsViewModel { SkillsViewModel(libraryURL: nil, categoryURL: nil) }
+    private func model() -> SkillsViewModel {
+        let vm = SkillsViewModel(libraryURL: nil, categoryURL: nil)
+        vm.libraryScope = "全部技能"
+        return vm
+    }
     private func skill(_ name: String, source: String = "Codex", enabled: Bool = true) -> SkillItem {
         SkillItem(dir: name, path: "/tmp/" + name, name: name, desc: "用于开发工作",
                   enabled: enabled, category: "开发工具", sources: [source])
+    }
+
+    func testPublicScopeSeparatesIndependentAndRetiredEntries() {
+        let vm = model()
+        var shared = skill("shared", source: "公共库")
+        shared.publicMember = true; shared.sources += ["Codex"]
+        var retired = skill("old"); retired.governanceStatus = "已退役"
+        vm.items = [shared, skill("company", source: "Qwen"), retired]
+        vm.selectLibrary("公共库")
+        XCTAssertEqual(vm.filtered.map(\.name), ["shared"])
+        XCTAssertEqual(vm.independentItems(for: "Codex").count, 0)
+        vm.selectLibrary("Qwen")
+        XCTAssertEqual(vm.filtered.map(\.name), ["company"])
+        vm.selectLibrary("留存与兼容")
+        XCTAssertEqual(vm.filtered.map(\.name), ["old"])
+    }
+
+    func testActualPublicCatalogAndAgentScan() throws {
+        guard ProcessInfo.processInfo.environment["DBOARD_REAL_SKILLS"] == "1" else { return }
+        let vm = model()
+        vm.items = SkillsViewModel.performScan()
+        XCTAssertEqual(vm.publicItems.count, 39)
+        XCTAssertEqual(vm.independentItems(for: "Qwen").count, 12) // ycws-help is already public, not independent.
+        XCTAssertFalse(vm.currentItems.contains { $0.dir == "ai-java-debugger" })
+        print("SKILLS_COUNTS public=\(vm.publicItems.count) agents=\(SkillsViewModel.agentOrder.map { "\($0):\(vm.independentItems(for: $0).count)" }) retained=\(vm.assetItems.count)")
     }
 
     func testSharedCompatibilityAndPluginsAreDiscoverableWithoutLegacyMixingIn() {

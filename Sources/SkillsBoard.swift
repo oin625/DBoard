@@ -47,6 +47,13 @@ struct SkillItem: Identifiable {
     var installations: [SkillInstallation] = []
     var definitionHash: Int = 0       // 本次扫描内用于识别同名异定义，不作持久化身份
     var divergentDefinitions = false  // 同名 skill 的 SKILL.md 内容不一致，需按运行时分别治理
+    var publicMember = false
+    var catalogCategory: String?
+    var governanceStatus = ""
+    var agentSources: [String] {
+        sources.filter { !["公共库", "共享", "Claude 遗留", "已归档", "分享版"].contains($0) }
+    }
+    var identityLabel: String { publicMember ? "公共技能" : (governanceStatus.isEmpty ? "Agent 独立" : governanceStatus) }
     var readOnly: Bool = false       // 插件和遗留资产只展示，不移动目录
     /// 已在 ~/.codex/config.toml 的 [[skills.config]] 里 enabled=false —— 真禁用：
     /// 文件留在原地，但 Codex 不加载。对 readOnly 的 Codex/插件资产也能用，
@@ -114,6 +121,16 @@ final class SkillsViewModel: ObservableObject {
     @Published var actionMsg = ""
     /// 本地安装与未接入的留存文件分别显示。
     @Published var showAssetLibrary = false
+    @Published var libraryScope = "公共库"
+    @Published var selectionID: String?
+    private struct NavigationState {
+        var search: String
+        var category: String
+        var source: String
+        var selection: String?
+        var limit: Int
+    }
+    private var navigationStates: [String: NavigationState] = [:]
     @Published var assetLimit = 40
 
     /// 用户自定义分类覆盖表: 目录名 -> 分类名。
@@ -318,7 +335,7 @@ final class SkillsViewModel: ObservableObject {
     private func applyOverridesInPlace() {
         for idx in items.indices {
             let it = items[idx]
-            items[idx].category = overrides[it.dir] ?? Self.categorize(it.dir)
+            items[idx].category = overrides[it.dir] ?? it.catalogCategory ?? Self.categorize(it.dir)
         }
     }
 
@@ -344,20 +361,41 @@ final class SkillsViewModel: ObservableObject {
                                 "个人效率", "元技能", "其他"]
 
     private func isCurrentManaged(_ item: SkillItem) -> Bool {
-        item.enabled
+        item.enabled && item.governanceStatus.isEmpty
     }
 
     var currentItems: [SkillItem] { items.filter(isCurrentManaged) }
     var assetItems: [SkillItem] { items.filter { !isCurrentManaged($0) } }
     var scopedItems: [SkillItem] {
-        let base = showAssetLibrary ? assetItems : currentItems
+        let base: [SkillItem]
+        if showAssetLibrary { base = assetItems }
+        else if libraryScope == "公共库" { base = publicItems }
+        else if libraryScope == "全部技能" { base = currentItems }
+        else { base = independentItems(for: libraryScope) }
         return favoritesOnly ? base.filter { favorites.contains($0.id) } : base
     }
+    var publicItems: [SkillItem] { currentItems.filter(\.publicMember) }
+    static let agentOrder = ["Qwen", "Codex", "Qoder CN", "QoderWork", "Claude"]
+    func independentItems(for agent: String) -> [SkillItem] {
+        currentItems.filter { !$0.publicMember && $0.agentSources.contains { $0 == agent || $0.hasPrefix(agent + " ") } }
+    }
+    func selectLibrary(_ scope: String) {
+        navigationStates[libraryScope] = NavigationState(search: search, category: categoryFilter,
+            source: sourceFilter, selection: selectionID, limit: assetLimit)
+        switchScope(assetLibrary: scope == "留存与兼容")
+        libraryScope = scope
+        if let saved = navigationStates[scope] {
+            search = saved.search; categoryFilter = saved.category; sourceFilter = saved.source
+            selectionID = saved.selection; assetLimit = saved.limit
+        } else { search = ""; selectionID = nil }
+    }
+    var scopeTitle: String { showAssetLibrary ? "留存与兼容" : libraryScope }
     var assetTotal: Int { assetItems.count }
     var canLoadMoreAssets: Bool { showAssetLibrary && assetLimit < assetItems.count }
 
     func switchScope(assetLibrary: Bool) {
         showAssetLibrary = assetLibrary
+        libraryScope = assetLibrary ? "留存与兼容" : "全部技能"
         categoryFilter = "全部"
         favoritesOnly = false
         sourceFilter = "全部来源"
@@ -443,7 +481,7 @@ final class SkillsViewModel: ObservableObject {
                     var m = it
                     let idName = m.name.isEmpty ? m.dir : m.name
                     m.codexDisabled = self.codexDisabledNames.contains(idName)
-                    m.category = self.overrides[m.dir] ?? Self.categorize(m.dir)
+                    m.category = self.overrides[m.dir] ?? m.catalogCategory ?? Self.categorize(m.dir)
                     return m
                 }
                 self.loading = false
@@ -454,7 +492,7 @@ final class SkillsViewModel: ObservableObject {
 
     // MARK: 扫描
 
-    private static func performScan() -> [SkillItem] {
+    static func performScan() -> [SkillItem] {
         let fm = FileManager.default
         var out: [SkillItem] = []
 
@@ -481,6 +519,9 @@ final class SkillsViewModel: ObservableObject {
                 dirs.append((dirURL.lastPathComponent, dirURL.path, true, source, true))
             }
         }
+        addRoot(NSHomeDirectory() + "/.skills/skills", source: "公共库", readOnly: true)
+        addRoot(NSHomeDirectory() + "/.qwen/skills", source: "Qwen", readOnly: true)
+        addRoot(NSHomeDirectory() + "/.qoderwork/skills", source: "QoderWork", readOnly: true)
         addRoot(codexRoot, source: "Codex", readOnly: true)
         addRoot(agentsRoot, source: "共享", readOnly: true)
         addRoot(qoderCNRoot, source: "Qoder CN", readOnly: true)
@@ -635,6 +676,16 @@ final class SkillsViewModel: ObservableObject {
             out[i].hardRefs = (hardRefs[d] ?? []).sorted()
             out[i].mentionCount = mentions[d] ?? 0
 
+        }
+        let catalog = SkillGovernanceCatalog.load()
+        for index in out.indices {
+            let entry = catalog.entries[out[index].dir] ?? catalog.entries[out[index].id]
+            let status = catalog.statuses[out[index].dir] ?? catalog.statuses[out[index].id]
+            out[index].publicMember = out[index].sources.contains("公共库") && status == nil
+                && entry?.publicListed != false && entry?.applicationOnly != true
+                && !out[index].dir.hasPrefix("luban-")
+            out[index].catalogCategory = entry?.category
+            out[index].governanceStatus = status ?? ""
         }
         return out
     }
