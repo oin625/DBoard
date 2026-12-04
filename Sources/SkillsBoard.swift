@@ -49,6 +49,8 @@ struct SkillItem: Identifiable {
     var divergentDefinitions = false  // 同名 skill 的 SKILL.md 内容不一致，需按运行时分别治理
     var publicMember = false
     var catalogCategory: String?
+    var catalogSummary: String?
+    var libraryDescription: String { catalogSummary ?? desc }
     var governanceStatus = ""
     var agentSources: [String] {
         sources.filter { !["公共库", "共享", "Claude 遗留", "已归档", "分享版"].contains($0) }
@@ -685,6 +687,8 @@ final class SkillsViewModel: ObservableObject {
                 && entry?.publicListed != false && entry?.applicationOnly != true
                 && !out[index].dir.hasPrefix("luban-")
             out[index].catalogCategory = entry?.category
+            out[index].catalogSummary = entry?.summary
+            if let category = entry?.category { out[index].category = category }
             out[index].governanceStatus = status ?? ""
         }
         return out

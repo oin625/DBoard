@@ -5,6 +5,7 @@ struct SkillGovernanceCatalog {
     struct Entry: Decodable {
         let name: String
         let category: String?
+        let summary: String?
         let publicListed: Bool?
         let applicationOnly: Bool?
     }
