@@ -31,8 +31,23 @@ struct SkillRelationshipMap: View {
                              subtitle: agent == "CloudCLI" ? "公共索引接入 · 本地正文" : "独立技能 · 不重复计入公共库")
                     }
                 }
-                node("留存与兼容", icon: "archivebox", count: vm.assetItems.count,
-                     subtitle: "旧入口与保留文件").frame(maxWidth: 700).padding(.top, 24)
+                Group {
+                    if vm.mapExpandedScopes.contains("留存与兼容") {
+                        node("留存与兼容", icon: "archivebox", count: vm.assetItems.count,
+                             subtitle: "旧入口与保留文件").frame(maxWidth: 700)
+                    } else {
+                        Button { vm.mapExpandedScopes.insert("留存与兼容") } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "archivebox")
+                                Text("留存与兼容")
+                                Text("\(vm.assetItems.count)").monospacedDigit()
+                                Image(systemName: "chevron.right").dboardFont(size: 9)
+                            }.dboardFont(size: 11).padding(.horizontal, 10).padding(.vertical, 8)
+                                .contentShape(Rectangle())
+                        }.buttonStyle(.plain).foregroundStyle(theme.current.textSecondary)
+                            .accessibilityLabel("展开留存与兼容")
+                    }
+                }.padding(.top, 18)
             }.padding(28).frame(maxWidth: .infinity)
         }.foregroundStyle(theme.current.textPrimary)
     }
