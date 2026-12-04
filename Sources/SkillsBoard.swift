@@ -415,7 +415,7 @@ final class SkillsViewModel: ObservableObject {
         return favoritesOnly ? base.filter { favorites.contains($0.id) } : base
     }
     var publicItems: [SkillItem] { currentItems.filter(\.publicMember) }
-    static let agentOrder = ["Qwen", "Codex", "Qoder CN", "QoderWork", "Claude"]
+    static let agentOrder = ["Qwen", "Codex", "Qoder CN"]
     func independentItems(for agent: String) -> [SkillItem] {
         currentItems.filter { !$0.publicMember && $0.agentSources.contains { $0 == agent || $0.hasPrefix(agent + " ") } }
     }
@@ -582,7 +582,6 @@ final class SkillsViewModel: ObservableObject {
         }
         addRoot(NSHomeDirectory() + "/.skills/skills", source: "公共库", readOnly: true)
         addRoot(NSHomeDirectory() + "/.qwen/skills", source: "Qwen", readOnly: true)
-        addRoot(NSHomeDirectory() + "/.qoderwork/skills", source: "QoderWork", readOnly: true)
         addRoot(codexRoot, source: "Codex", readOnly: true)
         addRoot(agentsRoot, source: "共享", readOnly: true)
         addRoot(qoderCNRoot, source: "Qoder CN", readOnly: true)
@@ -608,7 +607,6 @@ final class SkillsViewModel: ObservableObject {
             }
         }
         // 旧 Claude 库只用于迁移对照，不再视为当前启用能力。
-        addRoot(root, source: "Claude 遗留", enabled: false, readOnly: true)
         if let ds = try? fm.contentsOfDirectory(atPath: disabledRoot) {
             for d in ds where isDir(disabledRoot + "/" + d) {
                 dirs.append((d, disabledRoot + "/" + d, false, "已归档", false))
@@ -776,12 +774,12 @@ final class SkillsViewModel: ObservableObject {
 
     func enable(_ item: SkillItem) {
         let fm = FileManager.default
-        let dst = Self.root + "/" + item.dir
+        let dst = NSHomeDirectory() + "/.skills/skills/" + item.dir
         do {
             guard !item.readOnly else { actionMsg = "此技能由安装来源管理，不能直接移动"; return }
             guard !fm.fileExists(atPath: dst) else { actionMsg = "目标目录已有同名文件，未移动"; return }
             try fm.moveItem(atPath: item.path, toPath: dst)
-            actionMsg = "已恢复至 Claude 本地目录 \(item.dir)"
+            actionMsg = "已恢复至公共库 \(item.dir)"
             scan()
         } catch {
             actionMsg = "启用失败: \(error.localizedDescription)"

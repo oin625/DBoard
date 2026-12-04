@@ -6,7 +6,7 @@ struct SkillRelationshipMap: View {
     @EnvironmentObject private var theme: ThemeManager
     @FocusState private var focusedSkill: String?
 
-    private let agents = ["Qwen", "CloudCLI", "Codex", "Qoder CN", "QoderWork", "Claude"]
+    private let agents = ["Qwen", "CloudCLI", "Codex", "Qoder CN"]
 
     var body: some View {
         ScrollView {

@@ -542,7 +542,7 @@ HStack(spacing: 8) {
                         Button("归档此技能", role: .destructive) { confirmArchive = true }
                             .buttonStyle(.bordered)
                     } else if !item.readOnly && item.origin == "已归档" {
-                        Button("恢复到 Claude 本地目录") { vm.enable(item) }
+                        Button("恢复到公共库") { vm.enable(item) }
                             .buttonStyle(.bordered)
                     }
                 }.padding(.horizontal, 18).padding(.bottom, 22)
