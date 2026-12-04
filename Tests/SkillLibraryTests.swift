@@ -14,6 +14,21 @@ final class SkillLibraryTests: XCTestCase {
                   enabled: enabled, category: "开发工具", sources: [source])
     }
 
+    func testMapSkillsStayInTheirSourceAndSelectionIsVisible() {
+        let vm = model()
+        var shared = skill("shared", source: "公共库")
+        shared.publicMember = true; shared.category = "开发"
+        var own = skill("own", source: "Qwen"); own.category = "公司工具"
+        vm.items = [shared, own]
+        XCTAssertEqual(vm.mapSkills(for: "CloudCLI", category: "开发").map(\.id), [shared.id])
+        XCTAssertEqual(vm.mapSkills(for: "Qwen", category: "公司工具").map(\.id), [own.id])
+        vm.search = "no-match"
+        vm.selectMapSkill(own, scope: "Qwen")
+        XCTAssertEqual(vm.mapSelectionScope, "Qwen")
+        XCTAssertEqual(vm.selectionID, own.id)
+        XCTAssertTrue(vm.matchedItems.contains { $0.id == own.id })
+    }
+
     func testKeyboardSelectionSkipsCollapsedCategories() {
         let vm = model()
         var first = skill("first"); first.category = "通用开发指导"
@@ -322,10 +337,17 @@ final class SkillLibraryTests: XCTestCase {
             ("detail-min", CGFloat(760), NSAppearance.Name.aqua, Optional("code-review")),
             ("library-dark", CGFloat(1060), NSAppearance.Name.darkAqua, Optional<String>.none),
             ("map-min", CGFloat(760), NSAppearance.Name.aqua, Optional<String>.none),
-            ("map-expanded", CGFloat(1060), NSAppearance.Name.aqua, Optional<String>.none)
+            ("map-expanded", CGFloat(1060), NSAppearance.Name.aqua, Optional<String>.none),
+            ("map-inline", CGFloat(1060), NSAppearance.Name.aqua, Optional<String>.none)
         ] {
             NSApp.appearance = NSAppearance(named: appearance)
-            vm.mapExpandedScopes = name == "map-expanded" ? ["公共库", "Qwen"] : []
+            vm.mapExpandedScopes = name == "map-expanded" || name == "map-inline" ? ["公共库", "Qwen"] : []
+            vm.mapExpandedCategories = []
+            vm.selectionID = nil
+            if name == "map-inline", let review = vm.items.first(where: { $0.id == "code-review" }) {
+                vm.mapExpandedCategories = ["公共库::" + review.category]
+                vm.selectMapSkill(review, scope: "公共库")
+            }
             let host = NSHostingController(rootView:
                 SkillsBoardView(refreshOnAppear: false, initialSelection: selection)
                     .environmentObject(vm).environmentObject(theme).environmentObject(font)

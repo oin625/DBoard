@@ -128,6 +128,22 @@ final class SkillsViewModel: ObservableObject {
     @Published var selectionID: String?
     @Published var collapsedCategories: Set<String> = []
     @Published var mapExpandedScopes: Set<String> = []
+    @Published var mapExpandedCategories: Set<String> = []
+    @Published var mapSelectionScope: String?
+    func mapSkills(for scope: String, category: String) -> [SkillItem] {
+        let base = scope == "公共库" || scope == "CloudCLI" ? publicItems
+            : (scope == "留存与兼容" ? assetItems : independentItems(for: scope))
+        return base.filter { $0.category == category }.sorted {
+            $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
+        }
+    }
+    func selectMapSkill(_ item: SkillItem, scope: String) {
+        selectLibrary(scope == "CloudCLI" ? "公共库" : scope)
+        categoryFilter = "全部"
+        search = ""; sourceFilter = "全部来源"; favoritesOnly = false
+        mapSelectionScope = scope
+        selectionID = item.id
+    }
     func isCategoryCollapsed(_ category: String) -> Bool {
         collapsedCategories.contains(libraryScope + "::" + category)
     }

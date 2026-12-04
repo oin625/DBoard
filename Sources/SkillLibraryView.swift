@@ -29,12 +29,7 @@ struct SkillsBoardView: View {
         VStack(spacing: 0) {
             header
             if boardTab == .skills && showMap && !popoverMode {
-                SkillRelationshipMap { scope, category in
-                    vm.selectLibrary(scope)
-                    vm.categoryFilter = category
-                    vm.selectionID = nil
-                    showMap = false
-                }
+                SkillRelationshipMap()
             } else if boardTab == .skills {
                 HStack(alignment: .top, spacing: 0) {
                     if !popoverMode { sidebar.frame(width: 180) }
@@ -651,4 +646,3 @@ private struct SkillDocumentText: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 }
-
