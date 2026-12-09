@@ -399,8 +399,42 @@ final class SkillsViewModel: ObservableObject {
     static let sharedRoot = NSHomeDirectory() + "/.claude/skills-shared"
     static let codexRoot = NSHomeDirectory() + "/.codex/skills"
     static let agentsRoot = NSHomeDirectory() + "/.agents/skills"
+    static let publicRoot = NSHomeDirectory() + "/.skills/skills"
+    static let qwenRoot = NSHomeDirectory() + "/.qwen/skills"
+    static let piRoot = NSHomeDirectory() + "/.pi/agent/skills"
     static let qoderCNRoot = NSHomeDirectory() + "/.qoder-cn/skills"
     static let qoderCNLubanRoot = NSHomeDirectory() + "/.qoder-cn/luban"
+
+    static var qoderPluginSkillsRoot: String? {
+        guard let plugins = try? FileManager.default.contentsOfDirectory(atPath: qoderCNLubanRoot),
+              let latest = plugins.sorted(by: versionLess).last else { return nil }
+        return qoderCNLubanRoot + "/" + latest + "/skills"
+    }
+
+    func localLibraryPaths(for scope: String) -> [String] {
+        switch scope {
+        case "公共库", "CloudCLI": return [Self.publicRoot]
+        case "Qwen": return [Self.qwenRoot]
+        case "Pi": return [Self.publicRoot, Self.piRoot].filter(Self.isDir)
+        case "Qoder CN": return ([Self.qoderCNRoot] + [Self.qoderPluginSkillsRoot].compactMap { $0 }).filter(Self.isDir)
+        case "留存与兼容": return [Self.archiveRoot, Self.disabledRoot, Self.sharedRoot, Self.agentsRoot].filter(Self.isDir)
+        default: return []
+        }
+    }
+
+    func remoteLibraryPaths(for scope: String) -> [String] {
+        Set(usageSnapshot.agent(scope).skills.compactMap { skill -> String? in
+            guard skill.path.hasPrefix("/"), skill.path.hasSuffix("/SKILL.md") else { return nil }
+            return URL(fileURLWithPath: skill.path).deletingLastPathComponent().deletingLastPathComponent().path
+        }).sorted()
+    }
+
+    func openLibraryFolder(_ path: String) {
+        guard Self.isDir(path), NSWorkspace.shared.open(URL(fileURLWithPath: path, isDirectory: true)) else {
+            actionMsg = "无法打开目录：" + (path as NSString).abbreviatingWithTildeInPath
+            return
+        }
+    }
 
     /// 非启用态的分类(已归档/分享版)不是日常关注对象, 固定排在最后,
     /// 否则会因数量大而挤到筛选条前排, 把常用业务分类推到"更多"里。
@@ -630,18 +664,15 @@ final class SkillsViewModel: ObservableObject {
                 dirs.append((dirURL.lastPathComponent, dirURL.path, true, source, true))
             }
         }
-        addRoot(NSHomeDirectory() + "/.skills/skills", source: "公共库", readOnly: true)
-        addRoot(NSHomeDirectory() + "/.qwen/skills", source: "Qwen", readOnly: true)
-        addRoot(NSHomeDirectory() + "/.pi/agent/skills", source: "Pi", readOnly: true)
+        addRoot(publicRoot, source: "公共库", readOnly: true)
+        addRoot(qwenRoot, source: "Qwen", readOnly: true)
+        addRoot(piRoot, source: "Pi", readOnly: true)
         addRoot(agentsRoot, source: "共享", readOnly: true)
         addRoot(qoderCNRoot, source: "Qoder CN", readOnly: true)
         // Qoder CN 企业插件（如 Luban）只扫最新版本: 旧版本目录是升级残留,
         // 内容与最新版几乎一致, 全扫只会给同名卡片制造重复安装噪音。
-        if let plugins = try? fm.contentsOfDirectory(atPath: qoderCNLubanRoot) {
-            if let latest = plugins.sorted(by: versionLess).last {
-                addRoot(qoderCNLubanRoot + "/" + latest + "/skills",
-                        source: "Qoder CN 插件", readOnly: true)
-            }
+        if let path = qoderPluginSkillsRoot {
+            addRoot(path, source: "Qoder CN 插件", readOnly: true)
         }
         // 旧 Claude 库只用于迁移对照，不再视为当前启用能力。
         if let ds = try? fm.contentsOfDirectory(atPath: disabledRoot) {

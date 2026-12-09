@@ -6,7 +6,7 @@ struct SkillRelationshipMap: View {
     @EnvironmentObject private var theme: ThemeManager
     @FocusState private var focusedSkill: String?
 
-    private let agents = ["Qwen", "Pi", "CloudCLI", "OpenCodeCLI", "Qoder CN"]
+    private let agents = SkillsViewModel.agentOrder
 
     var body: some View {
         ScrollView {
@@ -66,44 +66,87 @@ struct SkillRelationshipMap: View {
 
     private func compactAgent(_ agent: String, vertical: Bool) -> some View {
         let open = vm.mapExpandedScopes.contains(agent)
-        return Button {
-            if open { vm.mapExpandedScopes.remove(agent) } else { vm.mapExpandedScopes.insert(agent) }
-        } label: {
-            Group {
-                if vertical {
-                    VStack(spacing: 9) {
-                        Image(systemName: agent == "CloudCLI" ? "cloud" : "terminal")
-                            .dboardFont(size: 22).foregroundStyle(theme.current.accentPrimary)
-                        HStack(spacing: 6) {
-                            Text(agent).dboardFont(size: 13, weight: .semibold)
-                            Text("\(vm.libraryItems(for: agent).count)").dboardFont(size: 11).monospacedDigit()
-                                .foregroundStyle(theme.current.textSecondary)
-                            Image(systemName: open ? "chevron.up" : "chevron.down")
-                                .dboardFont(size: 9).foregroundStyle(theme.current.textSecondary)
-                        }
-                        Text(agentSubtitle(agent)).dboardFont(size: 10).foregroundStyle(theme.current.textSecondary)
-                    }.frame(maxWidth: .infinity).frame(height: 96)
-                } else {
-                    HStack(spacing: 12) {
-                        Image(systemName: agent == "CloudCLI" ? "cloud" : "terminal")
-                            .dboardFont(size: 20).foregroundStyle(theme.current.accentPrimary)
+        return VStack(spacing: 0) {
+            Button {
+                if open { vm.mapExpandedScopes.remove(agent) } else { vm.mapExpandedScopes.insert(agent) }
+            } label: {
+                compactAgentLabel(agent, open: open, vertical: vertical)
+            }.buttonStyle(.plain)
+                .accessibilityLabel(agent + (open ? "，收起技能" : "，展开技能"))
+            libraryLocations(agent, compact: true)
+                .padding(.horizontal, 10).padding(.bottom, 10)
+        }
+        .background(open ? theme.current.accentPrimary.opacity(0.08) : theme.current.cardFill.opacity(0.25),
+                    in: RoundedRectangle(cornerRadius: 10))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10).strokeBorder(
+                open ? theme.current.accentPrimary.opacity(0.5) : theme.current.separator.opacity(0.6), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+        .anchorPreference(key: SkillGraphBounds.self, value: .bounds) { [agent: $0] }
+    }
+
+    private func compactAgentLabel(_ agent: String, open: Bool, vertical: Bool) -> some View {
+        Group {
+            if vertical {
+                VStack(spacing: 9) {
+                    Image(systemName: agent == "CloudCLI" ? "cloud" : "terminal")
+                        .dboardFont(size: 22).foregroundStyle(theme.current.accentPrimary)
+                    HStack(spacing: 6) {
                         Text(agent).dboardFont(size: 13, weight: .semibold)
-                        Spacer()
                         Text("\(vm.libraryItems(for: agent).count)").dboardFont(size: 11).monospacedDigit()
                             .foregroundStyle(theme.current.textSecondary)
                         Image(systemName: open ? "chevron.up" : "chevron.down")
                             .dboardFont(size: 9).foregroundStyle(theme.current.textSecondary)
-                    }.padding(.horizontal, 14).frame(height: 54)
+                    }
+                    Text(agentSubtitle(agent)).dboardFont(size: 10).foregroundStyle(theme.current.textSecondary)
+                }.frame(maxWidth: .infinity).frame(height: 84)
+            } else {
+                HStack(spacing: 12) {
+                    Image(systemName: agent == "CloudCLI" ? "cloud" : "terminal")
+                        .dboardFont(size: 20).foregroundStyle(theme.current.accentPrimary)
+                    Text(agent).dboardFont(size: 13, weight: .semibold)
+                    Spacer()
+                    Text("\(vm.libraryItems(for: agent).count)").dboardFont(size: 11).monospacedDigit()
+                        .foregroundStyle(theme.current.textSecondary)
+                    Image(systemName: open ? "chevron.up" : "chevron.down")
+                        .dboardFont(size: 9).foregroundStyle(theme.current.textSecondary)
+                }.padding(.horizontal, 14).frame(height: 54)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+
+    private func libraryLocations(_ scope: String, compact: Bool = false) -> some View {
+        let local = vm.localLibraryPaths(for: scope)
+        let remote = vm.remoteLibraryPaths(for: scope)
+        return VStack(alignment: .leading, spacing: 5) {
+            ForEach(compact ? Array(local.prefix(1)) : local, id: \.self) { path in
+                let display = (path as NSString).abbreviatingWithTildeInPath
+                Button { vm.openLibraryFolder(path) } label: {
+                    Label(display, systemImage: "folder")
+                        .lineLimit(1).truncationMode(.middle)
+                }
+                .buttonStyle(.link)
+                .help("在访达打开 \(path)")
+                .accessibilityIdentifier("skill-library-folder-" + scope)
+            }
+            if !compact || local.isEmpty {
+                ForEach(compact ? Array(remote.prefix(1)) : remote, id: \.self) { path in
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(path, forType: .string)
+                        vm.actionMsg = "已复制云端目录路径"
+                    } label: {
+                        Label(path, systemImage: "cloud")
+                            .lineLimit(1).truncationMode(.middle)
+                    }
+                    .buttonStyle(.link)
+                    .help("复制云端目录 \(path)")
                 }
             }
-            .background(open ? theme.current.accentPrimary.opacity(0.08) : theme.current.cardFill.opacity(0.25),
-                        in: RoundedRectangle(cornerRadius: 10))
-            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(
-                open ? theme.current.accentPrimary.opacity(0.5) : theme.current.separator.opacity(0.6), lineWidth: 1) }
-            .contentShape(RoundedRectangle(cornerRadius: 10))
-        }.buttonStyle(.plain)
-            .accessibilityLabel(agent + (open ? "，收起技能" : "，展开技能"))
-            .anchorPreference(key: SkillGraphBounds.self, value: .bounds) { [agent: $0] }
+        }
+        .dboardFont(size: compact ? 10 : 11)
     }
 
     private func expandedAgent(_ agent: String) -> some View {
@@ -138,6 +181,8 @@ struct SkillRelationshipMap: View {
                 }.padding(16).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(.plain)
                 .accessibilityLabel(scope + (open ? "，收起节点" : "，展开节点"))
+            libraryLocations(scope)
+                .padding(.horizontal, 16).padding(.bottom, 10)
             if open {
                 Divider().padding(.horizontal, 16)
                 VStack(alignment: .leading, spacing: 3) {
