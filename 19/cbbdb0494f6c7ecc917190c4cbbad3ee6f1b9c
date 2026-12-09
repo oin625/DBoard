@@ -1,0 +1,14 @@
+Sources/ReqFlowDetailPanel.swift
+  h_6bb6240c74d11f 55-58,60,62,65,107
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "19cbbdb0494f6c7ecc917190c4cbbad3ee6f1b9c",
+  "prompts": {},
+  "humans": {
+    "h_6bb6240c74d11f": {
+      "author": "zhouzihan <zzh02513336@taobao.com>"
+    }
+  }
+}
