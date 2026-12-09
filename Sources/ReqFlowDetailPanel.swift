@@ -52,10 +52,17 @@ final class ReqFlowDetailPanel: NSObject, NSWindowDelegate {
 
     func show<Content: View>(title: String, from source: NSWindow, visibleFrame: NSRect,
                             onClose: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+        if let window, window.title == title {
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
         let host = NSHostingController(rootView: content())
+        host.sizingOptions = []
         if let window {
+            let frame = window.frame
             window.title = title
             window.contentViewController = host
+            window.setFrame(frame, display: false)
             window.makeKeyAndOrderFront(nil)
             return
         }
@@ -97,6 +104,6 @@ final class ReqFlowDetailPanel: NSObject, NSWindowDelegate {
         focusReturn = nil
         onClose = nil
         closed?()
-        if wasKey { restore?.restoreWindow() }
+        if wasKey { DispatchQueue.main.async { restore?.restoreWindow() } }
     }
 }
