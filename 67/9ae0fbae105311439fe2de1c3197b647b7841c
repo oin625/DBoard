@@ -1,0 +1,16 @@
+Sources/BizMapBoard.swift
+  h_6bb6240c74d11f 1583-1588,1591-1632,1676,2494,2526-2527,2530-2531,2800,2999-3000,3107-3108
+Sources/ReqFlowDetailPanel.swift
+  h_6bb6240c74d11f 3,5-6,8,11-31,33-34,36,38,41-51,53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "679ae0fbae105311439fe2de1c3197b647b7841c",
+  "prompts": {},
+  "humans": {
+    "h_6bb6240c74d11f": {
+      "author": "zhouzihan <zzh02513336@taobao.com>"
+    }
+  }
+}
