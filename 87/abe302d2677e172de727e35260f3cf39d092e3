@@ -1,0 +1,30 @@
+AGENTS.md
+  h_6bb6240c74d11f 10-11
+Architecture/verification-feedback-20261209.md
+  h_6bb6240c74d11f 1-31
+CLITests/test_dboard_debug.py
+  h_6bb6240c74d11f 70-71,82-208
+Resources/skills/dboard-feedback/SKILL.md
+  h_6bb6240c74d11f 51,75
+Resources/skills/dboard-feedback/references/feedback.md
+  h_6bb6240c74d11f 23,28-33
+Sources/DemandDebuggingView.swift
+  h_6bb6240c74d11f 12,44,46-50
+Sources/DemandExecution.swift
+  h_6bb6240c74d11f 121-125,129
+Tests/DemandDebuggingTests.swift
+  h_6bb6240c74d11f 149-185
+Tools/dboard_ai.py
+  h_6bb6240c74d11f 125-133,347-368,500-505,510,857,893,1200-1208,1516,1533-1541,1605-1606,1644,1656-1657,1690-1691,1708-1714,1728,1933-1934,2104-2105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "87abe302d2677e172de727e35260f3cf39d092e3",
+  "prompts": {},
+  "humans": {
+    "h_6bb6240c74d11f": {
+      "author": "zhouzihan <zzh02513336@taobao.com>"
+    }
+  }
+}
