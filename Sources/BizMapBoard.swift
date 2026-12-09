@@ -2512,7 +2512,7 @@ struct BizMapBoardView: View {
             ReqFlowDetailPanelContent(vm: vm, initial: p, close: prdPanel.close) { item in
                 prdDetail(item)
             }
-            .environmentObject(theme).environmentObject(fm).dboardThemeAccent()
+            .dboardThemeAccent().environmentObject(theme).environmentObject(fm)
         }
     }
 
