@@ -205,7 +205,7 @@ extension BizMapViewModel {
         selected = nil
         perspective = .requirements
         query = requirement.no
-        expandedPRD.insert(requirement.id)
+        expandedPRD = [requirement.id]
         return true
     }
 }

@@ -1580,6 +1580,8 @@ struct BizMapBoardView: View {
     var focusSearchOnAppear = true
     @FocusState private var searchFocused: Bool
     @State private var copiedHint: String? = nil
+    @State private var sourceWindowNumber: Int?
+    @State private var prdPanel = ReqFlowDetailPanel()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1613,6 +1615,15 @@ struct BizMapBoardView: View {
             }
         }
         .animation(DBoardUI.spring, value: copiedHint)
+        .background(WindowNumberReader { sourceWindowNumber = $0 })
+        .onChange(of: sourceWindowNumber) { _, _ in
+            if let id = vm.expandedPRD.first { showPRDDetail(id) }
+        }
+        .onChange(of: vm.expandedPRD) { _, requested in
+            if requested.isEmpty { prdPanel.close() }
+            else if let id = requested.first { showPRDDetail(id) }
+        }
+        .onDisappear { prdPanel.close() }
         .toolbar {
             if !popoverMode {
                 ToolbarItemGroup(placement: .automatic) { WorkspacePinButton(id: "bizmap"); DBoardSettingsButton() }
@@ -2453,9 +2464,10 @@ struct BizMapBoardView: View {
                 }
             }
             HStack(spacing: 8) {
-                Button { togglePRD(p.id) } label: {
-                    Label(open ? "收起" : "详情", systemImage: open ? "chevron.up" : "chevron.down")
+                Button { showPRDDetail(p.id) } label: {
+                    Label("详情", systemImage: "macwindow")
                 }
+                .accessibilityIdentifier("reqflow-detail-" + p.no)
                 Button { vm.openWebDetail(p.url) } label: {
                     Label("网页详情", systemImage: "arrow.up.right.square")
                 }
@@ -2477,22 +2489,30 @@ struct BizMapBoardView: View {
                     if let time = p.flow?.first?.t { Text(time).foregroundStyle(.secondary) }
                 }.dboardFont(size: 11)
             }
-            if open { Divider(); prdDetail(p) }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(theme.current.cardFill, in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(
-            open ? Color.accentColor.opacity(0.4) : Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 0.5))
+            open ? Color.accentColor.opacity(0.4) : Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 0.5)
+            .allowsHitTesting(false))
     }
 
-    private func togglePRD(_ id: Int) {
-        withAnimation(DBoardUI.spring) {
-            if vm.expandedPRD.contains(id) { vm.expandedPRD.remove(id) }
-            else {
-                vm.expandedPRD.insert(id)
-                if refreshOnAppear { vm.loadDeliverableStatus(reqId: id) }
+    private func showPRDDetail(_ id: Int) {
+        guard let p = vm.prdItems.first(where: { $0.id == id }),
+              let sourceWindowNumber, let source = NSApp.window(withWindowNumber: sourceWindowNumber),
+              source.isVisible, let screen = source.screen ?? NSScreen.main else { return }
+        if vm.expandedPRD != [id] {
+            vm.expandedPRD = [id]
+            return
+        }
+        if refreshOnAppear { vm.loadDeliverableStatus(reqId: id) }
+        prdPanel.show(title: p.no + " · " + p.name, from: source, visibleFrame: screen.visibleFrame,
+                      onClose: { [weak vm] in vm?.expandedPRD.removeAll() }) {
+            ReqFlowDetailPanelContent(vm: vm, initial: p, close: prdPanel.close) { item in
+                prdDetail(item)
             }
+            .environmentObject(theme).environmentObject(fm).dboardThemeAccent()
         }
     }
 
@@ -2677,9 +2697,7 @@ struct BizMapBoardView: View {
 
     /// 展开详情: 正文 / 人员 / 流转 / 开发交付声明 / 交付物记录
     @ViewBuilder private func prdDetail(_ p: BizPRDItem) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Divider().opacity(0.5).padding(.vertical, 1)
-
+        VStack(alignment: .leading, spacing: 12) {
             if let d = p.desc, !d.isEmpty {
                 detailBlock("需求正文", d)
             }
@@ -2763,7 +2781,10 @@ struct BizMapBoardView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(RoundedRectangle(cornerRadius: 6).fill(theme.current.separator.opacity(0.15)))
                     }
-                    Button(action: { vm.uploadDeliverable(reqId: p.id, reqNo: p.no, code: p.code) }) {
+                    Button(action: {
+                        prdPanel.close()
+                        vm.uploadDeliverable(reqId: p.id, reqNo: p.no, code: p.code)
+                    }) {
                         HStack(spacing: 3) {
                             Image(systemName: "plus.circle").dboardFont(size: 9)
                             Text("补充交付物").font(fm.font(9.5))
@@ -2816,8 +2837,8 @@ struct BizMapBoardView: View {
 
     private func detailBlock(_ title: String, _ body: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(fm.font(9.5).weight(.semibold)).foregroundStyle(theme.current.textMuted)
-            Text(body).font(fm.font(10.5)).foregroundStyle(theme.current.textSecondary)
+            Text(title).font(fm.font(12).weight(.semibold)).foregroundStyle(theme.current.textPrimary)
+            Text(body).font(fm.font(13)).foregroundStyle(theme.current.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
         }
@@ -3005,7 +3026,6 @@ final class BizMapBoardWindowController {
     func showRequirement(link: ReqFlowLink) {
         vm.load()
         if vm.focusRequirement(link) {
-            vm.loadDeliverableStatus(reqId: link.id)
             show()
         } else {
             // Terminal or out-of-scope requirements may no longer be in the active snapshot.
