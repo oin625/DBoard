@@ -48,7 +48,7 @@ D板是用户的个人工作看板。开发需求使用 Dxxx，线上排查使�
 
 普通咒言接手进行中的开发需求时，若 `item.change_review_pending` 为 `true`，本轮先处理这项待办。即使卡片已在联调或进度写了已提交、已发布，也要核对最新变更、实际开发分支和已有验证证据。实现已完成且证据适用时直接复用，只补受影响且缺失的验证。
 
-核对后用 `report --change-impact implementation|tests|none|acceptance` 写回实际影响，`--details` 写明变更编号、影响范围和依据。影响实现或测试的变更按后续 `report --stage` 如实记录验证和交接。已有代码实现过这次变更时，仍按变更的实际影响分类。`none` 只用于确认无影响的变更。核验针对最新需求范围，指定某条追加变更时也要核对其余未覆盖变更。证据不足时说明缺什么，保留待核验。
+核对后用 `report --change-impact implementation|tests|none|acceptance` 写回实际影响，`--details` 写明变更编号、影响范围和依据。已有实现且当前代码、验证证据覆盖变更时，用 `--change-impact implementation --stage development-complete --expect-code '<最新code_revision>'` 一次保存影响与开发核验；不要先把已完成实现写成待开发。用户已确认当前范围进入人工联调且无未解决问题时，保留人工阶段；此核验不表示调试页、全链路或人工验收通过。仍需实现或测试时先分类，再按实际验证写阶段。`none` 只用于确认无影响的变更。核验针对最新需求范围，指定某条追加变更时也要核对其余未覆盖变更。证据不足时用 `--defer-verification '<实际证据缺口>'` 和普通进度、摘要保存原因，保留待核验；不因已发布而编造验证。
 
 写回后检查 `success`、`local_saved` 和返回的 `item.change_review_pending`，成功保存且待核验标记消除后，才能反馈变更影响已记录。普通概括、Git 提交、发布和交付回执各自记录成果，核验结论须走上述回写。具体参数见 [业务反馈操作](references/feedback.md)。
 
@@ -72,6 +72,6 @@ D板是用户的个人工作看板。开发需求使用 Dxxx，线上排查使�
 
 ## 确认保存
 
-检查 JSON 的 `success`、`local_saved`、`sync`。`duplicate` 是相同事件已保存；重试保留原参数与 event-id。`unchanged` 是总览未变跳过上传；`skipped` 仅本地保存；本地已保存而同步失败时只重试 `sync`，不重加记录。
+检查 JSON 的 `success`、`local_saved`、`sync` 和 `workflow_check`。`success/local_saved` 只证明反馈保存，不能当作核验完成。`workflow_check.complete=false` 时，继续处理 `required_actions` 中由 AI 负责的核验；确实缺证据则明确记录 `--defer-verification` 并交接。上线清单全完成也不跳过。普通新进度在残留核验未处理且未声明缺口时被 `VERIFICATION_REQUIRED` 拒绝，按返回规则补齐，不改用 repo-only、清单勾选或重复摘要绕过。`duplicate` 是相同事件已保存；重试保留原参数与 event-id。`unchanged` 是总览未变跳过上传；`skipped` 仅本地保存；本地已保存而同步失败时只重试 `sync`，不重加记录。
 
 找不到、标题不符时停止该次回写，不新建替代需求。已完成时停止普通开发反馈；明确的CR可用专用模式追加审查结论，不恢复开发。普通开发需求完成由用户在D板操作：须清单全勾选、正式需求验收完成，空清单需二次确认。线上排查仅在用户明确指令后用 `incident close` 完结：留实际结论，不要求正式需求验收，有实际上线事项时仍须完成清单。轻量完结不要求重写摘要或重复经验判断；有尚未保存的新排查成果先正常report。除此之外，反馈权限不包含修改需求本身的状态、优先级、周期、删除或归档；上线事项的完成勾选使用上述专用参数，不等同于完成需求。

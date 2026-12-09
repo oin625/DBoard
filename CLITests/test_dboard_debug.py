@@ -67,7 +67,8 @@ class DebugTaskTests(unittest.TestCase):
             "returnToIntegration": False, "issues": []})
         lines[start:end] = block
         self.cache.write_text(newline.join(lines))
-        self.call(*self.args(self.show(), "--summary", "[C001] 已推送并发布预发。"))
+        self.call(*self.args(self.show(), "--summary", "[C001] 已推送并发布预发。",
+            "--defer-verification", "仅完成发布，最新范围的接口验证仍待补齐"))
         manual = self.call("context", "D014")
         self.assertEqual(manual["item"]["detail_status"], "联调中")
         self.assertTrue(manual["item"]["change_review_pending"])
@@ -77,6 +78,133 @@ class DebugTaskTests(unittest.TestCase):
         self.assertTrue(saved["local_saved"])
         self.assertFalse(saved["item"]["change_review_pending"])
         self.assertNotIn("本轮须核对待核验变更", self.call("context", "D014")["context"])
+
+    def pending_change(self, manual=False):
+        lines, newline, start, end = module.read_task(self.cache, "D014")
+        block = lines[start:end]
+        old_scope = module.execution_scope(block)
+        changes = [{"id": "C001", "createdAt": "2026-12-03T02:20:34Z", "intent": "改用APP提交接口"}]
+        encoded = base64.b64encode(json.dumps(changes, ensure_ascii=False).encode()).decode()
+        block[1:1] = ["- **变更咒言**：", "    <!-- dboard-changes:v1:" + encoded + " -->",
+                      "    ### C001 · 2026-12-03T02:20:34Z", "    改用APP提交接口"]
+        workflow = {"scopeHash": old_scope, "returnToIntegration": False, "issues": []}
+        if manual:
+            workflow.update(humanPhase="联调中", manualIntegrationScope=module.execution_scope(block))
+        module.store_workflow(block, workflow)
+        lines[start:end] = block
+        self.cache.write_text(newline.join(lines))
+
+    def test_stale_verification_cannot_be_silently_skipped_by_release_progress(self):
+        self.milestone("developing")
+        self.pending_change(manual=True)
+        self.call(*self.args(self.show(), "--release-add", "发布 tesla 服务"))
+        before = self.cache.read_bytes()
+        failed = self.call(*self.args(self.show(), "--release-done", "L001",
+            "--summary", "服务已经发布线上。", "--details", "只记录实际发布。"), success=False)
+        self.assertEqual(failed["error"]["code"], "VERIFICATION_REQUIRED")
+        self.assertEqual(self.cache.read_bytes(), before)
+        saved = self.call(*self.args(self.show(), "--release-done", "L001",
+            "--summary", "服务已经发布线上，核验待补。",
+            "--details", "本轮只有发布结果，尚缺最新范围验证证据。",
+            "--defer-verification", "缺少最新范围验证证据，本轮仅记录发布结果"))
+        self.assertTrue(saved["local_saved"])
+        self.assertTrue(saved["item"]["change_review_pending"])
+        self.assertEqual(saved["item"]["detail_status"], "联调中")
+        self.assertFalse(saved["workflow_check"]["complete"])
+        self.assertTrue(saved["workflow_check"]["release_complete"])
+        self.assertEqual(saved["workflow_check"]["required_actions"][0]["kind"], "change-review")
+        self.assertIn("AI", saved["workflow_check"]["required_actions"][0]["message"])
+        self.assertEqual(saved["workflow_check"]["deferred_reason"], "缺少最新范围验证证据，本轮仅记录发布结果")
+        self.assertIn("最新范围验证证据", saved["item"]["verification_deferral"]["reason"])
+        context = self.call("context", "D014")
+        self.assertFalse(context["workflow_check"]["complete"])
+        self.assertIn("上线事项已全部完成", context["context"])
+
+    def test_already_implemented_change_can_be_verified_atomically_without_resetting_human_phase(self):
+        self.milestone("developing")
+        self.pending_change(manual=True)
+        before = self.show()
+        args = self.args(before, "--change-impact", "implementation", "--stage", "development-complete",
+            "--summary", "变更已有实现，已核对当前代码及证据。", "--details", "APP入口与验证结果匹配。",
+            "--event-id", "atomic-change-review")
+        saved = self.call(*args)
+        self.assertFalse(saved["item"]["change_review_pending"])
+        self.assertFalse(saved["item"]["execution_needs_review"])
+        self.assertEqual(saved["item"]["execution"]["stage"], "development-complete")
+        self.assertIsNotNone(saved["item"]["execution"]["code"])
+        self.assertTrue(saved["item"]["manual_integration"])
+        self.assertEqual(saved["item"]["detail_status"], "联调中")
+        self.assertTrue(saved["workflow_check"]["complete"])
+        self.assertIsNone(saved["item"]["verification_deferral"])
+        original = self.cache.read_bytes()
+        self.assertTrue(self.call(*args)["duplicate"])
+        self.assertEqual(self.cache.read_bytes(), original)
+
+    def test_atomic_change_review_checks_code_and_cannot_claim_unverified_testing(self):
+        self.milestone("developing")
+        self.pending_change(manual=True)
+        before = self.cache.read_bytes()
+        for stage, code, error in (("development-complete", "0" * 64, "CODE_REVISION_CONFLICT"),
+                                   ("testing-passed", self.show()["code_revision"], "INVALID_ARGUMENT")):
+            result = self.call(*self.args(self.show(), "--change-impact", "implementation",
+                "--stage", stage, "--expect-code", code, "--summary", "核对变更。",
+                "--details", "不能跳过实际代码和页面核验。"), success=False)
+            self.assertEqual(result["error"]["code"], error)
+            self.assertEqual(self.cache.read_bytes(), before)
+
+    def test_deferral_is_not_a_verification_and_is_bound_to_scope_and_code(self):
+        self.milestone("developing")
+        self.pending_change()
+        saved = self.call(*self.args(self.show(), "--summary", "保留本轮真实进度。",
+            "--defer-verification", "缺少登录态实际响应"))
+        self.assertFalse(saved["workflow_check"]["complete"])
+        self.assertTrue(saved["item"]["change_review_pending"])
+        before = self.cache.read_bytes()
+        conflicting = self.call(*self.args(self.show(), "--summary", "不能同时通过和延期。",
+            "--details", "测试参数冲突。", "--stage", "development-complete",
+            "--defer-verification", "缺证据"), success=False)
+        self.assertEqual(conflicting["error"]["code"], "INVALID_ARGUMENT")
+        self.assertEqual(self.cache.read_bytes(), before)
+        self.cache.write_text(self.cache.read_text().replace("改用APP提交接口", "改用APP提交接口并补充参数"))
+        # Rebuild the encoded change so that its original text remains authoritative.
+        lines, newline, start, end = module.read_task(self.cache, "D014")
+        block = lines[start:end]
+        change = [{"id": "C001", "createdAt": "2026-12-03T02:20:34Z", "intent": "改用APP提交接口并补充参数"}]
+        encoded = base64.b64encode(json.dumps(change, ensure_ascii=False).encode()).decode()
+        index = next(i for i, line in enumerate(block) if line.startswith("    <!-- dboard-changes:v1:"))
+        block[index] = "    <!-- dboard-changes:v1:" + encoded + " -->"
+        lines[start:end] = block
+        self.cache.write_text(newline.join(lines))
+        self.assertIsNone(self.call("context", "D014")["workflow_check"]["deferred_reason"])
+
+    def test_atomic_review_does_not_keep_human_phase_with_open_integration_issue(self):
+        self.milestone("developing")
+        self.pending_change(manual=True)
+        lines, newline, start, end = module.read_task(self.cache, "D014")
+        block = lines[start:end]
+        workflow = module.workflow_state(block)
+        workflow["issues"] = [{"id": "11111111-1111-1111-1111-111111111111",
+            "reproduction": "重放提交", "expected": "正常响应", "actual": "仍报错", "evidence": "", "resolved": False}]
+        module.store_workflow(block, workflow)
+        lines[start:end] = block
+        self.cache.write_text(newline.join(lines))
+        result = self.call(*self.args(self.show(), "--summary", "开发核验完成，待问题复测。",
+            "--details", "当前代码已核对，人工问题仍未复测。", "--change-impact", "implementation",
+            "--stage", "development-complete"))
+        self.assertFalse(result["item"]["manual_integration"])
+        self.assertEqual(result["item"]["detail_status"], "开发完成")
+        self.assertFalse(result["item"]["integration_issues"][0]["resolved"])
+
+    def test_release_only_feedback_keeps_evidence_and_returns_outstanding_actions(self):
+        self.milestone("developing")
+        self.pending_change()
+        self.call(*self.args(self.show(), "--release-add", "发布 canary 服务"))
+        saved = self.call(*self.args(self.show(), "--release-done", "L001"))
+        self.assertTrue(saved["local_saved"])
+        self.assertTrue(saved["item"]["release_checklist"]["items"][0]["done"])
+        self.assertTrue(saved["item"]["change_review_pending"])
+        self.assertFalse(saved["workflow_check"]["complete"])
+        self.assertTrue(saved["workflow_check"]["release_complete"])
 
     def test_fault_handoff_and_feedback_preserve_page_and_user_state(self):
         self.milestone("development-complete")

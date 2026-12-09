@@ -9,7 +9,7 @@ struct DemandDebuggingView: View {
 
     private var symbol: String {
         if item.debugPageReadError != nil { return "exclamationmark.circle" }
-        if item.executionReadError != nil || item.executionNeedsReview { return "exclamationmark.circle" }
+        if item.executionReadError != nil || item.executionNeedsReview || item.releasedVerificationPending { return "exclamationmark.circle" }
         if item.debugPageNotNeeded { return "minus.circle" }
         switch item.execution?.stage {
         case .testingPassed, .checksComplete: return "checkmark.circle"
@@ -41,8 +41,13 @@ struct DemandDebuggingView: View {
             }
             Label(item.executionLabel, systemImage: symbol)
                 .dboardFont(size: 11)
-                .foregroundStyle(item.debugPageReadError != nil || item.executionNeedsReview || item.executionReadError != nil ? Color.orange : Color.secondary)
+                .foregroundStyle(item.debugPageReadError != nil || item.executionNeedsReview || item.executionReadError != nil || item.releasedVerificationPending ? Color.orange : Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            if item.releasedVerificationPending {
+                Text("由 AI 核对现有代码与验证证据并补齐记录。上线事项保持完成，不要求重复发布。")
+                    .dboardFont(size: 11).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if !item.debugPageNotNeeded, let execution = item.execution, let page = execution.debugPage {
                 HStack(spacing: 8) {
                     Text("audi · " + page).dboardFont(size: 11).foregroundStyle(.secondary)

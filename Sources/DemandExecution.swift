@@ -118,9 +118,15 @@ extension DItem {
         return review.needsReview ? review.reason ?? "代码已变更 · 需重新核验" : nil
     }
     var executionNeedsReview: Bool { executionReviewReason != nil }
+    var releasedVerificationPending: Bool {
+        status == .inProgress && !isIncident && !releaseChecklist.items.isEmpty &&
+            releaseChecklist.items.allSatisfy(\.done) &&
+            (changeReviewPending || executionNeedsReview || execution?.stage == .developing)
+    }
     var executionLabel: String {
         if debugPageReadError != nil { return "调试页设置无法读取" }
         if executionReadError != nil { return "调试记录无法读取" }
+        if releasedVerificationPending { return "上线事项已完成 · AI核验记录待补" }
         if let reason = executionReviewReason { return reason }
         if debugPageNotNeeded { return "无需调试页" }
         if execution?.stage == .developmentComplete, execution?.debugPage != nil { return "开发已核验 · 调试页待同步" }

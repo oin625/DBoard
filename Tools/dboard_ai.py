@@ -122,6 +122,15 @@ def feedback_metadata(block):
                     scalar(repo[key], key)
         if any(not isinstance(k, str) or not isinstance(v, str) for k, v in data["events"].items()):
             raise ValueError()
+        deferred = data.get("verification_deferral")
+        if deferred is not None:
+            if (not isinstance(deferred, dict) or not isinstance(deferred.get("reason"), str)
+                    or not deferred["reason"].strip() or len(deferred["reason"]) > 500
+                    or not re.fullmatch(r"[0-9a-f]{64}", deferred.get("scope_hash", ""))
+                    or (deferred.get("code_revision") is not None
+                        and not re.fullmatch(r"[0-9a-f]{64}", deferred["code_revision"]))):
+                raise ValueError()
+            scalar(deferred["reason"], "verification deferral")
         return data
     except (ValueError, KeyError, TypeError, UnicodeError):
         raise CLIError("INVALID_FEEDBACK_DATA", "Existing feedback metadata is unreadable; no update made")
@@ -335,6 +344,28 @@ def change_review_pending(execution, workflow, scope):
     return bool((workflow and workflow["scopeHash"] != scope) or (execution and execution["scope_hash"] != scope))
 
 
+def workflow_check(item):
+    """Saved progress and release checkboxes do not certify requirements/code verification."""
+    active = item["kind"] != "线上排查" and item["status"] == "进行中"
+    actions = []
+    if active and item["change_review_pending"]:
+        actions.append({"kind": "change-review", "owner": "ai",
+                        "message": "AI须核对最新变更、实际代码和证据，回写 --change-impact；已发布不代替核验。"})
+    elif active and item["execution_needs_review"]:
+        actions.append({"kind": "code-review", "owner": "ai",
+                        "message": "AI须核对当前代码和适用证据，用 --stage 与 --expect-code 补写可靠阶段。"})
+    entries = item["release_checklist"]["items"]
+    release_complete = bool(entries) and all(entry["done"] for entry in entries)
+    if active and release_complete and item["execution"] and item["execution"]["stage"] == "developing" and not actions:
+        actions.append({"kind": "development-review", "owner": "ai",
+                        "message": "上线事项已全部完成，AI须核对并补写实际开发阶段，不能要求用户重复发布。"})
+    deferred = item.get("verification_deferral")
+    reason = deferred.get("reason") if (deferred and deferred.get("scope_hash") == item["scope_hash"]
+                                       and deferred.get("code_revision") == item["code_revision"]) else None
+    return {"complete": not actions, "release_complete": release_complete,
+            "required_actions": actions, "deferred_reason": reason if actions else None}
+
+
 def demand_phase(item, workflow, scope):
     if item["kind"] == "线上排查" or item["status"] not in ("进行中", "挂起"):
         return None
@@ -466,12 +497,17 @@ def update_execution(block, current, args):
             raise CLIError("NO_PENDING_CHANGE", "只有待核验的需求变更可以记录影响范围")
         workflow = workflow or {"issues": [], "returnToIntegration": False}
         workflow["scopeHash"] = scope
-        if impact in ("implementation", "tests"):
+        # Classification describes the change's impact, not whether implementation is still unfinished.
+        # A code-bound observation can accompany it without undoing the user's current integration phase.
+        preserve_manual = (stage == "development-complete"
+                           and workflow.get("manualIntegrationScope") == scope
+                           and not any(not issue["resolved"] for issue in workflow["issues"]))
+        if impact in ("implementation", "tests") and not preserve_manual:
             workflow.pop("humanPhase", None)
             workflow.pop("manualIntegrationScope", None)
             workflow.pop("manualAcceptanceCode", None)
             workflow["returnToIntegration"] = False
-        stage = {"implementation": "developing", "tests": "debug-testing"}.get(impact)
+        stage = stage or {"implementation": "developing", "tests": "debug-testing"}.get(impact)
         if stage is None and previous:
             stage = previous["stage"]
         if impact == "acceptance" and (workflow.get("humanPhase") != "待验收" or (
@@ -818,6 +854,7 @@ def describe(block, item_id, cache, start):
         "version": private_version_background(demand_version(block)),
         "handoff": dboard_handoff.read(block),
         "context_review": feedback_metadata(block).get("context_review"),
+        "verification_deferral": feedback_metadata(block).get("verification_deferral"),
         "handoff_notes": dboard_handoff.text(data.get("交接补充", ""), "user handoff notes"),
         "revision": revision(block),
         "worktrees": dboard_worktrees.summary(cache, item_id),
@@ -853,6 +890,7 @@ def describe(block, item_id, cache, start):
     scope = execution_scope(block)
     item["detail_status"] = demand_phase(item, workflow, scope)
     item["change_review_pending"] = change_review_pending(execution, workflow, scope)
+    item["scope_hash"] = scope
     item["manual_integration"] = bool(workflow and workflow.get("manualIntegrationScope") == scope)
     item["integration_issues"] = (workflow or {}).get("issues", [])
     image_text = [prompt] + [change["intent"] for change in item["changes"]]
@@ -1159,6 +1197,15 @@ def task_context(block, item, cache, change_id=None, task="continue", full=False
     result = full_task_context(block, item, cache, change_id, task)
     result = dboard_handoff.context(result, item, cache, execution_scope(block), full)
     enabled = demand_chats_enabled()
+    result["workflow_check"] = workflow_check(item)
+    if task == "continue" and result["workflow_check"]["required_actions"]:
+        notice = "\n## 本轮必须处理的核验回写\n" + "\n".join(
+            action["message"] for action in result["workflow_check"]["required_actions"])
+        if result["workflow_check"]["release_complete"]:
+            notice += "\n上线事项已全部完成。此处要求 AI 补齐核验记录，不重新开发或发布。"
+        if result["workflow_check"]["deferred_reason"]:
+            notice += "\n上轮保留的证据缺口：" + result["workflow_check"]["deferred_reason"]
+        result["context"] += notice + "\n普通进度不能代替核验；证据确实不足时用 --defer-verification 明确原因并更新摘要。"
     result["chat_access"] = {"enabled": enabled}
     if not enabled:
         result["chat_access"]["instruction"] = CHAT_PRIVACY_MESSAGE
@@ -1466,7 +1513,7 @@ def report(cache, args):
     release = release_request(args)
     if is_review:
         forbidden = ("repo", "repo_role", "branch", "replace_repo", "overview", "stage", "debug_page", "debug_url", "change_impact",
-                     "experience_decision", "experience_reason", "experience_file")
+                     "experience_decision", "experience_reason", "experience_file", "defer_verification")
         if release is not None or any(getattr(args, key, None) is not None for key in forbidden):
             raise CLIError("REVIEW_READ_ONLY", "CR只能记录审查结论和交接摘要，不能修改仓库、清单、阶段或经验")
         if review_result not in ("clear", "findings", "limited") or not args.progress or not (args.details or "").strip():
@@ -1483,8 +1530,15 @@ def report(cache, args):
     url = getattr(args, "debug_url", None)
     expect_code = getattr(args, "expect_code", None)
     impact = getattr(args, "change_impact", None)
-    if impact is not None and (stage is not None or not args.progress or not (args.details or "").strip()):
-        raise CLIError("INVALID_ARGUMENT", "--change-impact 单独使用，并传 --summary 和 --details 记录影响及依据")
+    deferred_reason = getattr(args, "defer_verification", None)
+    if impact is not None and (not args.progress or not (args.details or "").strip()):
+        raise CLIError("INVALID_ARGUMENT", "--change-impact 须传 --summary 和 --details 记录影响及依据")
+    if impact is not None and stage is not None and (impact, stage) != ("implementation", "development-complete"):
+        raise CLIError("INVALID_ARGUMENT", "已有实现可合并 --change-impact implementation --stage development-complete；其他影响先分类再核验")
+    if deferred_reason is not None:
+        scalar(deferred_reason.strip(), "verification deferral")
+        if len(deferred_reason.strip()) > 500 or stage is not None or impact is not None or not args.progress:
+            raise CLIError("INVALID_ARGUMENT", "--defer-verification 须与普通进度一起使用，写明500字以内的实际证据缺口，不与阶段或变更核验混用")
     if expect_code is not None:
         if (not is_review and stage in (None, "developing") and impact not in ("tests", "none", "acceptance")) or not re.fullmatch(r"[0-9a-f]{64}", expect_code):
             raise CLIError("INVALID_ARGUMENT", "--expect-code requires a positive milestone and the code_revision from show")
@@ -1548,6 +1602,8 @@ def report(cache, args):
         request.update(stage=stage, debug_page=page, debug_url=url, expect_code=expect_code)
     if impact is not None:
         request.update(change_impact=impact, expect_code=expect_code)
+    if deferred_reason is not None:
+        request["defer_verification"] = deferred_reason.strip()
     if overview is not None:
         request["overview"] = overview.strip()
     if args.details is not None:
@@ -1585,7 +1641,7 @@ def report(cache, args):
         if previous:
             if previous != request_hash:
                 raise CLIError("EVENT_CONFLICT", "Event ID was already used for different feedback")
-            return {"event_id": event_id, "duplicate": True,
+            return {"event_id": event_id, "duplicate": True, "workflow_check": workflow_check(current),
                     "item": dboard_handoff.compact_item(current, execution_scope(block))}
         if current["revision"] != args.expect_revision:
             raise CLIError("REVISION_CONFLICT", "Demand changed since show; reread it before reporting")
@@ -1597,6 +1653,8 @@ def report(cache, args):
                     raise CLIError("CODE_REVISION_CONFLICT", "代码与审查版本不一致，请重读并核对变化后再反馈CR结论")
             elif review_result != "limited" or expect_code is not None:
                 raise CLIError("CODE_REVISION_CONFLICT", "无法核实全部代码版本，只能记录limited及未覆盖原因")
+        if not is_review and args.progress and stage is None and impact is None and deferred_reason is None and workflow_check(current)["required_actions"]:
+            raise CLIError("VERIFICATION_REQUIRED", "普通进度不能代替核验：AI须回写 --change-impact 或 --stage；已实现的变更可合并 implementation 与 development-complete。证据不足用 --defer-verification 说明缺口；本次未保存。")
         experience_review = None if is_review else dboard_knowledge.review(current, experience_decision, experience_reason, experience_input)
         experience_result = None
         catalog = None
@@ -1629,8 +1687,8 @@ def report(cache, args):
         handoff = dboard_handoff.update(current["handoff"], current["progress_records"], records_after,
                                        execution_scope(block), handoff_code,
                                        decision, decision_reason, handoff_input)
-        if is_review and current["code_revision"] is not None and handoff_code != expect_code:
-            raise CLIError("CODE_REVISION_CONFLICT", "反馈期间代码发生变化，请核对增量后重新记录CR")
+        if expect_code is not None and handoff_code != expect_code:
+            raise CLIError("CODE_REVISION_CONFLICT", "反馈期间代码发生变化，请核对增量后重新核验；本次未保存")
         if handoff is not None:
             dboard_handoff.store(block, handoff)
         meta["context_review"] = {"decision": decision, "reason": decision_reason.strip(),
@@ -1647,6 +1705,13 @@ def report(cache, args):
             meta["experience_review"] = dict(experience_review,
                 checked_at=datetime.datetime.now().astimezone().isoformat(timespec="microseconds"),
                 record_count=len(records_after), scope_hash=execution_scope(block))
+        if not is_review:
+            if deferred_reason is not None:
+                meta["verification_deferral"] = {"reason": deferred_reason.strip(),
+                    "scope_hash": execution_scope(block), "code_revision": handoff_code,
+                    "updated_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}
+            elif stage is not None or impact is not None:
+                meta.pop("verification_deferral", None)
         meta["events"][event_id] = request_hash
         encoded = base64.b64encode(json.dumps(meta, ensure_ascii=False, sort_keys=True).encode("utf-8")).decode("ascii")
         block.append(META_PREFIX + encoded + META_SUFFIX)
@@ -1660,7 +1725,7 @@ def report(cache, args):
         item = dboard_handoff.compact_item(describe(block, args.id, cache, actual_start), execution_scope(block))
         atomic_write(cache, newline.join(lines))
         return {"event_id": event_id, "duplicate": False, "release_result": release_result,
-                "experience_result": experience_result, "item": item}
+                "experience_result": experience_result, "workflow_check": workflow_check(item), "item": item}
 
 
 
@@ -1865,7 +1930,8 @@ def main(argv=None):
     update.add_argument("--compression-decision", choices=("compact", "skip"), help="Required each report after checking context")
     update.add_argument("--compression-reason", help="Actual decision explanation within 500 characters")
     update.add_argument("--stage", choices=STAGES, help="AI verification milestone; human integration and acceptance stay in DBoard")
-    update.add_argument("--change-impact", choices=CHANGE_IMPACTS, help="Classify a pending requirements change; include evidence in --details")
+    update.add_argument("--change-impact", choices=CHANGE_IMPACTS, help="Classify a pending change; already implemented: combine implementation with --stage development-complete and --expect-code")
+    update.add_argument("--defer-verification", help="Actual evidence gap for ordinary progress while verification remains pending; never clears verification")
     update.add_argument("--expect-code", help="code_revision from show after verification; required for every positive --stage, binds commits and working-tree changes")
     update.add_argument("--debug-page", help="Actual audi module route registered at /test-console")
     update.add_argument("--debug-url", help="Optional confirmed HTTP(S) access URL; omit if not deployed")
@@ -2035,7 +2101,8 @@ def main(argv=None):
             elif args.command == "inspect":
                 emit(dboard_handoff.inspect_result(item, args.section))
             else:
-                emit({"success": True, "item": item if args.full else dboard_handoff.compact_item(item, execution_scope(block))})
+                emit({"success": True, "workflow_check": workflow_check(item),
+                      "item": item if args.full else dboard_handoff.compact_item(item, execution_scope(block))})
         elif args.command == "incident":
             result = close_incident(cache, args)
             sync = ({"success": None, "status": "skipped"} if args.no_sync or cache != DEFAULT_CACHE.resolve()

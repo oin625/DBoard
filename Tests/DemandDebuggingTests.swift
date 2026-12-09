@@ -146,6 +146,43 @@ final class DemandDebuggingTests: XCTestCase {
         }
     }
 
+    func testPublishedChangeShowsAIResponsibilityAndAtomicReviewKeepsHumanIntegration() throws {
+        try fixture { file in
+            func item() throws -> DItem { try DItemStore.currentItem(id: "D014", at: file) }
+            try report(file, stage: "developing")
+            XCTAssertNotNil(DItemStore.appendChange(id: "D014", intent: "APP入口已修复并发布", at: file))
+            XCTAssertTrue(DItemStore.updateIntegration(id: "D014", action: .confirmStarted, at: file))
+            func update(_ arguments: [String]) throws -> [String: Any] {
+                let response = try cli(file, ["show", "D014"])
+                let current = try XCTUnwrap(response["item"] as? [String: Any])
+                return try cli(file, ["report", "D014", "--expect-title", try XCTUnwrap(current["title"] as? String),
+                    "--expect-revision", try XCTUnwrap(current["revision"] as? String), "--no-sync"] + arguments)
+            }
+            _ = try update(["--release-add", "发布 tesla 服务"])
+            let release = try update(["--release-done", "L001"])
+            XCTAssertEqual((release["workflow_check"] as? [String: Any])?["complete"] as? Bool, false)
+            XCTAssertTrue(try item().releasedVerificationPending)
+            XCTAssertEqual(try item().executionLabel, "上线事项已完成 · AI核验记录待补")
+            XCTAssertEqual(try item().demandPhase, .integrating)
+            let show = try cli(file, ["show", "D014"])
+            let code = try XCTUnwrap((show["item"] as? [String: Any])?["code_revision"] as? String)
+            let saved = try update(["--change-impact", "implementation", "--stage", "development-complete",
+                "--expect-code", code, "--summary", "已有实现和证据，补写当前核验。",
+                "--details", "按当前APP入口和部署回读确认实现，完整短信链路仍待人工验证。"])
+            XCTAssertEqual((saved["workflow_check"] as? [String: Any])?["complete"] as? Bool, true)
+            let fresh = try item()
+            XCTAssertFalse(fresh.changeReviewPending)
+            XCTAssertFalse(fresh.executionNeedsReview)
+            XCTAssertFalse(fresh.releasedVerificationPending)
+            XCTAssertTrue(fresh.hasManualIntegration)
+            XCTAssertEqual(fresh.demandPhase, .integrating)
+            XCTAssertEqual(fresh.execution?.stage, .developmentComplete)
+            XCTAssertNotNil(fresh.execution?.code)
+            XCTAssertFalse(fresh.canAcceptDemand)
+            XCTAssertTrue(fresh.releaseChecklist.items.allSatisfy(\.done))
+        }
+    }
+
     func testChangeClassificationRestoresOnlyApplicablePhasesAndPreservesPage() throws {
         try fixture { file in
             let id = "D014"
