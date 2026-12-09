@@ -123,13 +123,14 @@ struct SkillRelationshipMap: View {
         return VStack(alignment: .leading, spacing: 5) {
             ForEach(compact ? Array(local.prefix(1)) : local, id: \.self) { path in
                 let display = (path as NSString).abbreviatingWithTildeInPath
-                Button { vm.openLibraryFolder(path) } label: {
-                    Label(display, systemImage: "folder")
-                        .lineLimit(1).truncationMode(.middle)
-                }
-                .buttonStyle(.link)
-                .help("在访达打开 \(path)")
-                .accessibilityIdentifier("skill-library-folder-" + scope)
+                Label(display, systemImage: "folder")
+                    .lineLimit(1).truncationMode(.middle)
+                    .foregroundStyle(theme.current.accentPrimary)
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) { vm.openLibraryFolder(path) }
+                    .help("双击在访达打开 \(path)")
+                    .accessibilityIdentifier("skill-library-folder-" + scope)
+                    .accessibilityAction(named: Text("在访达打开")) { vm.openLibraryFolder(path) }
             }
             if !compact || local.isEmpty {
                 ForEach(compact ? Array(remote.prefix(1)) : remote, id: \.self) { path in
