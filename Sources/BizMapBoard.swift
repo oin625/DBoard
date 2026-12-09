@@ -1580,10 +1580,56 @@ struct BizMapBoardView: View {
     var focusSearchOnAppear = true
     @FocusState private var searchFocused: Bool
     @State private var copiedHint: String? = nil
-    @State private var sourceWindowNumber: Int?
-    @State private var prdPanel = ReqFlowDetailPanel()
+    @State private var restoresSearchFocus = false
+
+    private var detailItem: BizPRDItem? {
+        guard vm.perspective == .requirements, let id = vm.expandedPRD.first else { return nil }
+        return vm.prdItems.first { $0.id == id }
+    }
 
     var body: some View {
+        let detail = detailItem
+        boardContent
+            .blur(radius: detail == nil ? 0 : 2)
+            .allowsHitTesting(detail == nil)
+            .accessibilityHidden(detail != nil)
+            .disabled(detail != nil)
+            .overlay {
+                if let detail {
+                    ReqFlowDetailPanel(item: detail, openWeb: { vm.openWebDetail(detail.url) }, close: closePRDDetail) {
+                        prdDetail(detail)
+                    }
+                    .id(detail.id)
+                    .dboardThemeAccent()
+                    .accessibilityAddTraits(.isModal)
+                }
+            }
+            .onChange(of: detail?.id, initial: true) { previous, current in
+                if let current {
+                    if previous == nil { restoresSearchFocus = searchFocused }
+                    searchFocused = false
+                    if refreshOnAppear { vm.loadDeliverableStatus(reqId: current) }
+                } else if previous != nil {
+                    searchFocused = restoresSearchFocus
+                }
+            }
+            .toolbar {
+                if !popoverMode {
+                    ToolbarItemGroup(placement: .automatic) {
+                        WorkspacePinButton(id: "bizmap").disabled(detail != nil)
+                        DBoardSettingsButton().disabled(detail != nil)
+                    }
+                }
+            }
+            .sheet(item: $vm.startDevelopmentItem, onDismiss: { vm.cancelStartDevelopment() }) { item in
+                PRDStartDevelopmentSheet(vm: vm, item: item)
+            }
+            .sheet(isPresented: $vm.showDeliverablePanel) { deliverableSheet }
+            .sheet(isPresented: $vm.showCookieSheet) { cookieSheet }
+            .sheet(isPresented: $vm.showTableProjects) { tableProjectsSheet }
+    }
+
+    private var boardContent: some View {
         VStack(spacing: 0) {
             // 顶部 chrome(字标+搜索)结成一条带底色的区: 文字不能裸贴在壁纸上
             VStack(spacing: 0) {
@@ -1615,20 +1661,6 @@ struct BizMapBoardView: View {
             }
         }
         .animation(DBoardUI.spring, value: copiedHint)
-        .background(WindowNumberReader { sourceWindowNumber = $0 })
-        .onChange(of: sourceWindowNumber) { _, _ in
-            if let id = vm.expandedPRD.first { showPRDDetail(id) }
-        }
-        .onChange(of: vm.expandedPRD) { _, requested in
-            if requested.isEmpty { prdPanel.close() }
-            else if let id = requested.first { showPRDDetail(id) }
-        }
-        .onDisappear { prdPanel.close() }
-        .toolbar {
-            if !popoverMode {
-                ToolbarItemGroup(placement: .automatic) { WorkspacePinButton(id: "bizmap"); DBoardSettingsButton() }
-            }
-        }
         .onAppear {
             guard refreshOnAppear else { return }
             vm.load(); vm.checkSyncStatus(); searchFocused = focusSearchOnAppear
@@ -1641,14 +1673,9 @@ struct BizMapBoardView: View {
                 vm.probeAuth()
                 for item in vm.myActive { vm.loadDeliverableStatus(reqId: item.id) }
             }
+            vm.expandedPRD.removeAll()
             BizMapBoardWindowController.shared.updateTitle()
         }
-        .sheet(item: $vm.startDevelopmentItem, onDismiss: { vm.cancelStartDevelopment() }) { item in
-            PRDStartDevelopmentSheet(vm: vm, item: item)
-        }
-        .sheet(isPresented: $vm.showDeliverablePanel) { deliverableSheet }
-        .sheet(isPresented: $vm.showCookieSheet) { cookieSheet }
-        .sheet(isPresented: $vm.showTableProjects) { tableProjectsSheet }
         .overlay(alignment: .bottom) {
             if let toast = vm.deliverableToast {
                 Text(toast).font(fm.font(12).weight(.medium))
@@ -2464,7 +2491,7 @@ struct BizMapBoardView: View {
                 }
             }
             HStack(spacing: 8) {
-                Button { showPRDDetail(p.id) } label: {
+                Button { vm.expandedPRD = [p.id] } label: {
                     Label("详情", systemImage: "macwindow")
                 }
                 .accessibilityIdentifier("reqflow-detail-" + p.no)
@@ -2496,24 +2523,12 @@ struct BizMapBoardView: View {
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(
             open ? Color.accentColor.opacity(0.4) : Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 0.5)
             .allowsHitTesting(false))
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { vm.expandedPRD = [p.id] }
     }
 
-    private func showPRDDetail(_ id: Int) {
-        guard let p = vm.prdItems.first(where: { $0.id == id }),
-              let sourceWindowNumber, let source = NSApp.window(withWindowNumber: sourceWindowNumber),
-              source.isVisible, let screen = source.screen ?? NSScreen.main else { return }
-        if vm.expandedPRD != [id] {
-            vm.expandedPRD = [id]
-            return
-        }
-        if refreshOnAppear { vm.loadDeliverableStatus(reqId: id) }
-        prdPanel.show(title: p.no + " · " + p.name, from: source, visibleFrame: screen.visibleFrame,
-                      onClose: { [weak vm] in vm?.expandedPRD.removeAll() }) {
-            ReqFlowDetailPanelContent(vm: vm, initial: p, close: prdPanel.close) { item in
-                prdDetail(item)
-            }
-            .dboardThemeAccent().environmentObject(theme).environmentObject(fm)
-        }
+    private func closePRDDetail() {
+        vm.expandedPRD.removeAll()
     }
 
     private var deliverableSheet: some View {
@@ -2782,7 +2797,7 @@ struct BizMapBoardView: View {
                         .background(RoundedRectangle(cornerRadius: 6).fill(theme.current.separator.opacity(0.15)))
                     }
                     Button(action: {
-                        prdPanel.close()
+                        closePRDDetail()
                         vm.uploadDeliverable(reqId: p.id, reqNo: p.no, code: p.code)
                     }) {
                         HStack(spacing: 3) {
@@ -2981,8 +2996,8 @@ final class BizMapBoardWindowController {
             guard let self, e.keyCode == 53, let popover = self.popover, popover.isShown,
                   let window = popover.contentViewController?.view.window,
                   e.window === window, window.attachedSheet == nil else { return e }
-            if self.vm.selected != nil { self.vm.selected = nil }
-            else if !self.vm.expandedPRD.isEmpty { self.vm.expandedPRD = [] }
+            if !self.vm.expandedPRD.isEmpty { self.vm.expandedPRD.removeAll() }
+            else if self.vm.selected != nil { self.vm.selected = nil }
             else if !self.vm.query.isEmpty { self.vm.query = "" }
             else { self.closePopover() }
             return nil
@@ -3089,8 +3104,8 @@ final class BizMapBoardWindowController {
             guard let self, let window = self.window, window.isVisible, event.window === window,
                   window.isKeyWindow, window.attachedSheet == nil else { return event }
             guard event.keyCode == 53 else { return event }
-            if self.vm.selected != nil { self.vm.selected = nil }
-            else if !self.vm.expandedPRD.isEmpty { self.vm.expandedPRD.removeAll() }
+            if !self.vm.expandedPRD.isEmpty { self.vm.expandedPRD.removeAll() }
+            else if self.vm.selected != nil { self.vm.selected = nil }
             else if !self.vm.query.isEmpty { self.vm.query = "" }
             else { window.orderOut(nil) }
             return nil
