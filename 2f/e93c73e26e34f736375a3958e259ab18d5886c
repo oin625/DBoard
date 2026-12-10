@@ -1,0 +1,170 @@
+Architecture/bizmap-product-draft.excalidraw
+  h_6bb6240c74d11f 1-1475
+Architecture/bizmap-product-draft.mmd
+  h_6bb6240c74d11f 1-23
+Architecture/bizmap-three-channel-gaode.excalidraw
+  h_6bb6240c74d11f 1-1832
+CLITests/test_dboard_ai.py
+  h_6bb6240c74d11f 87,174-178,181-207,239
+README.md
+  h_6bb6240c74d11f 10,17,98
+Resources/skills/dboard-feedback/SKILL.md
+  h_6bb6240c74d11f 57-61,69-74
+Resources/skills/dboard-feedback/references/feedback.md
+  h_6bb6240c74d11f 19
+Sources/AppearanceSettings.swift
+  h_6bb6240c74d11f 96,98-100,102,104-117,120,122,124-126,130,132
+Sources/BizMapBoard.swift
+  h_6bb6240c74d11f 66,124-137,145-151,1561-1583,1607-1609,1613-1616,1635,1655,1680-1681,1686,1700-1701,1755-1757,1760,1763-1764,1766-1768,1793-1807,1818,2546-2547,2549-2550,2554,2612,2635,2638,2686,2715,2741-2749,2752-2757
+Sources/BizMapHome.swift
+  h_6bb6240c74d11f 1-460
+Sources/BizMapInventory.swift
+  h_6bb6240c74d11f 1-74
+Sources/BizMapMemberRoutes.swift
+  h_6bb6240c74d11f 1-147
+Sources/BizMapRemainingRoutes.swift
+  h_6bb6240c74d11f 1-521
+Sources/BizMapThirdPartyRoutes.swift
+  h_6bb6240c74d11f 1-204
+Sources/BizMapTrafficRoutes.swift
+  h_6bb6240c74d11f 1-127
+Sources/DBoardApp.swift
+  h_6bb6240c74d11f 233,258
+Sources/DBoardView.swift
+  h_6bb6240c74d11f 291,594,869-876,897,901-902,1250,1266-1270,1348-1350,1355,1364,1392,1398-1411,1414-1418,1436,1467-1468,1470-1477,1571-1573,1606-1618,1621-1626,1633-1635,1646-1652,1662-1678,1680-1681,1683-1688
+Sources/DItemEditor.swift
+  h_6bb6240c74d11f 772-774,777,782,786,813,831-837,887,916,1008-1011,1042-1043,1045,1049-1050,1088-1089
+Sources/DboardAITaskContext.swift
+  h_6bb6240c74d11f 22-24
+Sources/DemandArchive.swift
+  h_6bb6240c74d11f 60,124-128
+Sources/DemandArchiveView.swift
+  h_6bb6240c74d11f 13,23-24,74,83,88,92,98-99,116,121-132,143-145,170-199,203-204,220,325
+Sources/DemandArtifacts.swift
+  h_6bb6240c74d11f 41,48-50,60-79,81-85,87-88,102-108
+Sources/DemandCanvas.swift
+  h_6bb6240c74d11f 17-26,66-85
+Sources/DemandDelivery.swift
+  h_6bb6240c74d11f 304-341
+Sources/DemandDetailWindow.swift
+  h_6bb6240c74d11f 46-56,71
+Sources/DemandDrawings.swift
+  h_6bb6240c74d11f 1-59
+Sources/DemandListView.swift
+  h_6bb6240c74d11f 55,58,60,68,107-123,128-129,137-168
+Sources/DemandMatrixView.swift
+  h_6bb6240c74d11f 7-9
+Sources/DemandPrompt.swift
+  h_6bb6240c74d11f 177
+Sources/DemandQuickOpen.swift
+  h_6bb6240c74d11f 59,548
+Sources/DemandWorkflow.swift
+  h_6bb6240c74d11f 92-101,119,165-168,170
+Sources/ExcalidrawDocument.swift
+  h_6bb6240c74d11f 87-88,90-94
+Sources/ExcalidrawWindow.swift
+  h_6bb6240c74d11f 28-31,33-35,134,283-310,314-321,343-344,363-371,388-392,416,427-428,447-463
+Sources/HealthDashboard.swift
+  h_6bb6240c74d11f 4,41,44,68,211,248
+Sources/HealthHistory.swift
+  h_6bb6240c74d11f 55-57,81
+Sources/HealthStatistics.swift
+  h_6bb6240c74d11f 93-94,110
+Sources/HealthTimeline.swift
+  h_6bb6240c74d11f 4,11
+Sources/Models.swift
+  h_6bb6240c74d11f 458,460-462,482-484,486-489
+Sources/OpsCenter.swift
+  h_6bb6240c74d11f 324-325,363
+Sources/ReqFlowHistory.swift
+  h_6bb6240c74d11f 1,3-7,9-12,15-67,71-81,85-108,110-114,116-119,121-132,134-149,151-157,160-165,168-170,172-179
+Sources/ReqFlowRangeCalendar.swift
+  h_6bb6240c74d11f 1-172
+Sources/ReqFlowTimeline.swift
+  h_6bb6240c74d11f 1-418
+Sources/ReqFlowWorkload.swift
+  h_6bb6240c74d11f 1-262
+Sources/ShortcutSettings.swift
+  h_6bb6240c74d11f 41-42,49
+Sources/Theme.swift
+  h_6bb6240c74d11f 4-8,10-27,131-155,170-172,181
+Sources/TryHealthStore.swift
+  h_6bb6240c74d11f 187,278,298
+Sources/TryHealthView.swift
+  h_6bb6240c74d11f 21,23,63-67,130,175,248,265
+Sources/WorkspaceAppearance.swift
+  h_6bb6240c74d11f 12,15-16,18-34,36-64,66-78,86-89,131-138,141
+Sources/WorkspaceDrawings.swift
+  h_6bb6240c74d11f 1-317
+Sources/WorkspaceOverview.swift
+  h_6bb6240c74d11f 33,62,100,141,145,151,161-163,201,222-224,268-270,277,280-282,293-309,313-319
+Sources/WorkspacePreferences.swift
+  h_6bb6240c74d11f 32,39,48,156,164,191,194,197,203-205,213-221,223,279-280,283,286-291,294-296,298-364,367-368,370,372-373,383-393
+Tests/DboardAIFeedbackTests.swift
+  h_6bb6240c74d11f 17-19,37-54
+Tests/DemandArchiveTests.swift
+  h_6bb6240c74d11f 190-213
+Tests/DemandCompletionVisibilityTests.swift
+  h_6bb6240c74d11f 18,20,104,133-150,188-247
+Tests/DemandDebuggingTests.swift
+  h_6bb6240c74d11f 186-226
+Tests/DemandDeliveryTests.swift
+  h_6bb6240c74d11f 48-83
+Tests/DemandDetailWindowTests.swift
+  h_6bb6240c74d11f 16-17,53-54,186,196,207,216,218,220
+Tests/DemandManualIntegrationUITests.swift
+  h_6bb6240c74d11f 1-51
+Tests/DemandMatrixTests.swift
+  h_6bb6240c74d11f 25,31-32,34-39
+Tests/DemandPromptDraftTests.swift
+  h_6bb6240c74d11f 31-32,37-41,44,49-50,52,54,67-69
+Tests/DemandQuickOpenTests.swift
+  h_6bb6240c74d11f 58-78
+Tests/DesktopWorkspaceTests.swift
+  h_6bb6240c74d11f 64-65,74-75,162-163,207-270
+Tests/DouyinCookieReminderTests.swift
+  h_6bb6240c74d11f 135-136
+Tests/DrawingLibraryTests.swift
+  h_6bb6240c74d11f 1-294
+Tests/ExcalidrawTests.swift
+  h_6bb6240c74d11f 54-82
+Tests/GlobalShortcutRecoveryTests.swift
+  h_6bb6240c74d11f 89-112
+Tests/HealthDashboardTests.swift
+  h_6bb6240c74d11f 21,84
+Tests/HealthHistoryTests.swift
+  h_6bb6240c74d11f 28,160
+Tests/HealthLegacyRecordsTests.swift
+  h_6bb6240c74d11f 1-39
+Tests/HealthStatisticsTests.swift
+  h_6bb6240c74d11f 32
+Tests/ReqFlowHistoryTests.swift
+  h_6bb6240c74d11f 1-164
+Tests/ReqFlowTimelineTests.swift
+  h_6bb6240c74d11f 1-227
+Tests/ReqFlowWorkloadTests.swift
+  h_6bb6240c74d11f 1-135
+Tests/SettingsAppearanceTests.swift
+  h_6bb6240c74d11f 7-112,144-147
+Tests/ThemeTests.swift
+  h_6bb6240c74d11f 15-18,138-154
+Tests/TryHealthTests.swift
+  h_6bb6240c74d11f 107,121
+Tests/WebWorkspaceTests.swift
+  h_6bb6240c74d11f 17-18
+Tools/dboard_ai.py
+  h_6bb6240c74d11f 1041-1050,1168-1169
+refresh_prd.sh
+  h_6bb6240c74d11f 186
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2fe93c73e26e34f736375a3958e259ab18d5886c",
+  "prompts": {},
+  "humans": {
+    "h_6bb6240c74d11f": {
+      "author": "zhouzihan <zzh02513336@taobao.com>"
+    }
+  }
+}
