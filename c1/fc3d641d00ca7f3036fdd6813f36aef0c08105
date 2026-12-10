@@ -1,0 +1,16 @@
+Sources/TechScout.swift
+  h_6bb6240c74d11f 291,312,314,316,341,572
+Tests/GitHubTrendingDailyTests.swift
+  h_6bb6240c74d11f 74,90,114-119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c1fc3d641d00ca7f3036fdd6813f36aef0c08105",
+  "prompts": {},
+  "humans": {
+    "h_6bb6240c74d11f": {
+      "author": "zhouzihan <zzh02513336@taobao.com>"
+    }
+  }
+}
