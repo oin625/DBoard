@@ -15,8 +15,9 @@ final class DemandCompletionVisibilityTests: XCTestCase {
             ("D015", "账单排查", .uploaded, "2026-10-30"),
             ("D019", "尚未确认的归档", .submitted, "2026-11-04")
         ] {
-            let original = ["### \(id)【tesla】\(title) #进行中", "- **分支**：audi:feature/vibe",
+            var original = ["### \(id)【tesla】\(title) #进行中", "- **分支**：audi:feature/vibe",
                 "- **描述**：保留上下文", "- **进度**：", "    - 11.3: 已完成验证，待验收"]
+            if id == "D018" { original.append("- **需求流**：" + ReqFlowLink(id: 42, no: "R42").markdown) }
             var archived = original
             archived[0] = archived[0].replacingOccurrences(of: "#进行中", with: "#已完成") + " ✅" + day
             let date = ISO8601DateFormatter().date(from: day + "T08:00:00Z")!
@@ -100,7 +101,7 @@ final class DemandCompletionVisibilityTests: XCTestCase {
         _ = NSApplication.shared
         try fixture { _, store in
             let vm = DBoardViewModel(loadCache: false, archiveStore: store)
-            vm.items = [item("D013", status: .inProgress)]
+            vm.items = [item("D013", status: .inProgress), item("D025", status: .suspended)]
             let view = NSHostingView(rootView: DBoardRootView(popoverMode: true)
                 .environmentObject(vm).environmentObject(ThemeManager.shared).environmentObject(FontManager.shared)
                 .environment(\.demandFloatingCanvas, true).frame(width: 520, height: 700))
@@ -128,6 +129,24 @@ final class DemandCompletionVisibilityTests: XCTestCase {
             XCTAssertEqual(vm.workspacePage, .demands)
             XCTAssertEqual(vm.demandFilter, .all)
             XCTAssertFalse(descendants(view).contains { $0 is DemandMatrixPointerView })
+            XCTAssertTrue(controls().contains { $0.keyboardIdentifier == "demand-list-toggle-D013" })
+            XCTAssertFalse(controls().contains { $0.keyboardIdentifier == "demand-list-toggle-D025" })
+            try XCTUnwrap(controls().first { $0.keyboardIdentifier == "suspended-section-toggle" }).activate()
+            settle()
+            XCTAssertEqual(vm.workspacePage, .demands)
+            XCTAssertEqual(vm.demandFilter, .all, "Expanding suspended demands keeps the current list filter")
+            XCTAssertTrue(controls().contains { $0.keyboardIdentifier == "demand-list-toggle-D025" })
+            XCTAssertFalse(controls().contains { $0.keyboardIdentifier == "demand-inline-resume-D025" })
+            try XCTUnwrap(controls().first { $0.keyboardIdentifier == "demand-list-toggle-D025" }).activate()
+            settle()
+            XCTAssertTrue(controls().contains { $0.keyboardIdentifier == "demand-inline-resume-D025" })
+            try screenshot("suspended-expanded")
+            XCTAssertTrue(controls().contains { $0.keyboardIdentifier == "demand-list-toggle-D013" },
+                          "In-progress demands remain visible alongside expanded suspended demands")
+            try XCTUnwrap(controls().first { $0.keyboardIdentifier == "suspended-section-toggle" }).activate()
+            settle()
+            XCTAssertEqual(vm.demandFilter, .all)
+            XCTAssertFalse(controls().contains { $0.keyboardIdentifier == "demand-list-toggle-D025" })
             XCTAssertTrue(controls().contains { $0.keyboardIdentifier == "demand-list-toggle-D013" })
             try XCTUnwrap(controls().first { $0.keyboardIdentifier == "in-progress-section-toggle" }).activate()
             settle()
@@ -163,6 +182,66 @@ final class DemandCompletionVisibilityTests: XCTestCase {
             XCTAssertTrue(descendants(view).contains { $0 is DemandMatrixPointerView })
             XCTAssertFalse(controls().contains { $0.keyboardIdentifier == "demand-list-toggle-D013" })
             try screenshot("home")
+        }
+    }
+
+    @MainActor
+    func testWideCompletedListOpensCurrentAndArchivedDetailsOnTheRight() throws {
+        UserDefaults.standard.register(defaults: ["reply.enabled": false])
+        _ = NSApplication.shared
+        try fixture { _, store in
+            let vm = DBoardViewModel(loadCache: false, archiveStore: store)
+            vm.items = [item("D013", status: .inProgress), item("D021", status: .completed)]
+            vm.showDemands(.completed)
+            let view = NSHostingView(rootView: DBoardRootView()
+                .environment(\.demandFloatingCanvas, true)
+                .environmentObject(vm).environmentObject(ThemeManager.shared).environmentObject(FontManager.shared))
+            let window = NSWindow(contentRect: NSRect(x: -10000, y: 0, width: 1280, height: 740),
+                                  styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = view; window.orderBack(nil)
+            defer { window.close() }
+            @MainActor func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.3)); view.layoutSubtreeIfNeeded() }
+            @MainActor func descendants(_ node: NSView) -> [NSView] { [node] + node.subviews.flatMap(descendants) }
+            @MainActor func control(_ id: String) -> DemandKeyboardActionView? {
+                descendants(view).compactMap { $0 as? DemandKeyboardActionView }.first { $0.keyboardIdentifier == id }
+            }
+            settle()
+            XCTAssertNil(control("completed-toggle-D021"))
+            XCTAssertNil(control("completed-toggle-D018"))
+            try XCTUnwrap(control("workspace-completed-open-D021")).activate()
+            settle()
+            XCTAssertEqual(vm.selectedID, "D021")
+            XCTAssertEqual(vm.demandFilter, .completed)
+            XCTAssertNotNil(control("workspace-detail-edit-D021"))
+            XCTAssertTrue(vm.expandedIDs.isEmpty, "Selecting a completed row must not expand its left-side card")
+            try XCTUnwrap(control("workspace-completed-open-D018")).activate()
+            settle()
+            let record = try XCTUnwrap(store.records.first { $0.item.id == "D018" })
+            XCTAssertEqual(vm.selectedID, record.id, "Archived details use the snapshot selection ID")
+            XCTAssertEqual(vm.workspacePage, .demands)
+            XCTAssertEqual(vm.demandFilter, .completed)
+            XCTAssertNil(control("workspace-detail-edit-D021"))
+            let detail = try XCTUnwrap(control("completed-toggle-D018"))
+            let row = try XCTUnwrap(control("workspace-completed-open-D018"))
+            XCTAssertGreaterThan(detail.convert(detail.bounds, to: view).midX,
+                                 row.convert(row.bounds, to: view).maxX, "Archived content is displayed in the right pane")
+            XCTAssertNotNil(control("archive-review-copy-D018"))
+            let delivery = try XCTUnwrap(control("completed-delivery-D018"))
+            XCTAssertGreaterThan(delivery.convert(delivery.bounds, to: nil).midY,
+                                 detail.convert(detail.bounds, to: nil).maxY, "Delivery opens from the section header above the card")
+            XCTAssertEqual(descendants(view).compactMap { $0 as? DemandKeyboardActionView }
+                .filter { $0.keyboardIdentifier == "completed-delivery-D018" }.count, 1)
+            window.setContentSize(NSSize(width: 900, height: 740))
+            settle()
+            XCTAssertNil(control("workspace-completed-open-D018"))
+            let inline = try XCTUnwrap(control("completed-toggle-D018"), "Narrow windows retain inline archived details")
+            let inlineDelivery = try XCTUnwrap(control("completed-delivery-D018"))
+            XCTAssertGreaterThan(inlineDelivery.convert(inlineDelivery.bounds, to: nil).midY,
+                                 inline.convert(inline.bounds, to: nil).maxY)
+            try XCTUnwrap(control("completed-toggle-D015")).activate()
+            settle()
+            XCTAssertNil(control("completed-delivery-D018"), "An unlinked demand cannot use the previous selection's delivery link")
         }
     }
 

@@ -19,6 +19,9 @@ enum DboardAITaskContext {
             : ""
         let instruction = (item.isIncident ? "请接手 D板线上排查 " : "请接手 D板需求 ") + item.id + "「" + item.displayTitle + "」，通过本机命令工具执行：\n" +
             command + "\n请阅读原咒言、最新进度和追加变更，冲突以后续变更为准；仅继续未完成事项，无事可做则直接反馈，不重复开发或自行扩展。每次检查返回的压缩判断并遵循反馈规则；每轮结束前，有新进展时更新摘要和修改记录，先一句话概括，再按需写明细。" + debugContinuation + privacyInstruction
+        if item.isIncident, item.status != .completed {
+            return instruction + "\n\n先用自己的话复述我的目标、发生的问题和已知约束。沿真实调用入口核对渠道、状态流转和权威字段来源，区分源码能确认的事实、需要日志或数据验证的假设。根因确认后，在授权范围内修复。完成时给出最短复现路径、修复前后的行为差异、实际跑过的验证，以及仍待确认的事项。涉及线上 ES 或 MySQL 时，提供限定到本次对象的只读查询，由我执行并回传结果。"
+        }
         guard changeID == nil, item.status != .completed, item.status != .suspended, AudiLocalTarget.canLaunch(item) else { return instruction }
         return instruction + "\n\n下方如有补充，作为本轮联调排查任务：结合最新现状定位原因，确认后修复并验证，保留已有实现和调试页；记录结论、验证结果及待人工联调事项。留空则按现状判断，不自行找问题或重复开发。\n可直接在最下面粘贴报错、请求和响应；环境、时间、traceId 有就带上。\n\n## 本次联调问题\n"
     }

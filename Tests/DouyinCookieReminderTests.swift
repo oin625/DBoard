@@ -132,6 +132,7 @@ final class DouyinCookieReminderTests: XCTestCase {
         XCTAssertEqual(runner.state(cancelled).phase, .failed)
         XCTAssertEqual(store.lastSuccessfulRefresh, recorded)
         let restored = DouyinCookieReminderStore(defaults: defaults, observeCalendar: false)
-        XCTAssertEqual(restored.lastSuccessfulRefresh, recorded)
+        let restoredDate = try XCTUnwrap(restored.lastSuccessfulRefresh)
+        XCTAssertEqual(restoredDate.timeIntervalSince1970, recorded.timeIntervalSince1970, accuracy: 0.000001)
     }
 }

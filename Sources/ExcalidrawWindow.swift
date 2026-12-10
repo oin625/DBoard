@@ -25,9 +25,14 @@ final class ExcalidrawWindowManager {
 
     func open(_ url: URL) {
         let canonical = url.standardizedFileURL.resolvingSymlinksInPath()
-        if let existing = controllers.values.first(where: { !$0.document.isUntitled && $0.document.url == canonical }) { existing.show(); return }
+        if let existing = controllers.values.first(where: { !$0.document.isUntitled && $0.document.url == canonical }) {
+            DrawingLibrary.shared.remember(canonical)
+            existing.show(); return
+        }
         do {
-            show(try ExcalidrawDocument(url: canonical))
+            let document = try ExcalidrawDocument(url: canonical)
+            DrawingLibrary.shared.remember(document.url)
+            show(document)
         } catch {
             let alert = NSAlert()
             alert.messageText = "无法打开绘图"
@@ -126,6 +131,7 @@ final class ExcalidrawWindowController: NSObject, NSWindowDelegate, NSToolbarDel
     private(set) var isReady = false
     private(set) var isDirty = false
     private(set) var isSaving = false
+    private(set) var saveDirectory: URL?
     private(set) var lastError: String?
     var onClose: (() -> Void)?
     private var closed = false
@@ -274,16 +280,45 @@ final class ExcalidrawWindowController: NSObject, NSWindowDelegate, NSToolbarDel
             })
         }
     }
+    static func makeSavePanel(library: DrawingLibrary, directory: URL? = nil, filename: String = "未命名.excalidraw") throws -> NSSavePanel {
+        let panel = NSSavePanel()
+        panel.title = "保存绘图"
+        if let directory {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            panel.directoryURL = directory
+        } else { panel.directoryURL = try library.prepareStorageDirectory() }
+        panel.nameFieldStringValue = filename
+        panel.allowedContentTypes = [UTType(filenameExtension: "excalidraw") ?? .json]
+        panel.canCreateDirectories = true
+        return panel
+    }
+
+    func makeDocumentSavePanel(library: DrawingLibrary) throws -> NSSavePanel {
+        try Self.makeSavePanel(library: library, directory: saveDirectory,
+            filename: document.isUntitled ? "未命名.excalidraw" : document.url.lastPathComponent)
+    }
+
+    func selectSaveDirectory(_ url: URL) throws {
+        guard url.isFileURL else { throw CocoaError(.fileWriteUnsupportedScheme) }
+        let directory = url.standardizedFileURL.resolvingSymlinksInPath()
+        guard try directory.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
+            throw CocoaError(.fileWriteInvalidFileName)
+        }
+        saveDirectory = directory
+        setDirty(isDirty)
+    }
+
     func save(completion: @escaping (Bool) -> Void = { _ in }) {
         guard isReady, !isSaving else { completion(false); return }
         isSaving = true
-        if document.isUntitled {
-            status.stringValue = "选择保存位置…"
-            let panel = NSSavePanel()
-            panel.title = "保存绘图"
-            panel.nameFieldStringValue = "未命名.excalidraw"
-            panel.allowedContentTypes = [UTType(filenameExtension: "excalidraw") ?? .json]
-            panel.canCreateDirectories = true
+        if document.isUntitled || saveDirectory != nil {
+            status.stringValue = "选择绘图保存位置…"
+            let panel: NSSavePanel
+            do { panel = try makeDocumentSavePanel(library: .shared) }
+            catch {
+                isSaving = false; setDirty(isDirty)
+                present(error.localizedDescription); completion(false); return
+            }
             panel.beginSheetModal(for: window) { [weak self] response in
                 guard let self else { completion(false); return }
                 guard response == .OK, let url = panel.url else {
@@ -305,6 +340,8 @@ final class ExcalidrawWindowController: NSObject, NSWindowDelegate, NSToolbarDel
             do {
                 let snapshot = try result.get()
                 _ = try self.document.save(snapshot: snapshot.json, to: destination, expectedDestinationData: expectedData)
+                self.saveDirectory = nil
+                DrawingLibrary.shared.remember(self.document.url)
                 self.webView.callAsyncJavaScript("return window.dboardDrawing.saved(signature)", arguments: ["signature": snapshot.signature], in: nil, in: .page) { [weak self] result in
                     guard let self else { completion(false); return }
                     self.isSaving = false
@@ -323,7 +360,15 @@ final class ExcalidrawWindowController: NSObject, NSWindowDelegate, NSToolbarDel
     }
     private func setDirty(_ dirty: Bool) {
         isDirty = dirty; window.isDocumentEdited = dirty
-        if !isSaving { status.stringValue = dirty ? "有未保存的修改 · ⌘S" : (document.isUntitled ? "尚未保存 · ⌘S 选择位置" : "保存到原文件 · ⌘S") }
+        if !isSaving {
+            if let saveDirectory {
+                status.stringValue = "⌘S 保存到所选目录"
+                status.toolTip = saveDirectory.path
+            } else {
+                status.stringValue = dirty ? "有未保存的修改 · ⌘S" : (document.isUntitled ? "尚未保存 · ⌘S 保存到默认目录" : "保存到原文件 · ⌘S")
+                status.toolTip = nil
+            }
+        }
         window.toolbar?.validateVisibleItems()
     }
     private func fail(_ text: String) {
@@ -340,7 +385,11 @@ final class ExcalidrawWindowController: NSObject, NSWindowDelegate, NSToolbarDel
         guard isDirty else { completion(true); return }
         window.makeKeyAndOrderFront(nil)
         let alert = NSAlert(); alert.messageText = "保存对绘图的修改？"
-        alert.informativeText = document.isUntitled ? "保存时可以选择文件名和位置。" : "修改将保存到“" + document.url.lastPathComponent + "”。"
+        if let saveDirectory {
+            alert.informativeText = "绘图将保存到所选目录，可确认文件名：\n" + saveDirectory.path
+        } else {
+            alert.informativeText = document.isUntitled ? "首次保存默认使用画布存储目录，可以填写文件名。" : "修改将保存到“" + document.url.lastPathComponent + "”。"
+        }
         alert.addButton(withTitle: "保存"); alert.addButton(withTitle: "取消"); alert.addButton(withTitle: "不保存")
         alert.beginSheetModal(for: window) { [weak self] response in
             switch response {
@@ -364,7 +413,7 @@ final class ExcalidrawWindowController: NSObject, NSWindowDelegate, NSToolbarDel
         onClose?()
     }
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.init("new"), .init("open"), .init("reload"), .init("fit"), .init("fullscreen"), .flexibleSpace, .init("status"), .init("save")]
+        [.init("new"), .init("open"), .init("reload"), .init("fit"), .init("fullscreen"), .init("storage"), .flexibleSpace, .init("status"), .init("save")]
     }
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarAllowedItemIdentifiers(toolbar) }
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
@@ -375,7 +424,8 @@ final class ExcalidrawWindowController: NSObject, NSWindowDelegate, NSToolbarDel
         case "reload": item.label = "重新加载"; item.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: "重新加载绘图"); item.action = #selector(reload)
         case "fit": item.label = "显示全图"; item.image = NSImage(systemSymbolName: "viewfinder", accessibilityDescription: "显示全图"); item.action = #selector(fit)
         case "fullscreen": item.label = "切换全屏"; item.image = NSImage(systemSymbolName: "arrow.up.left.and.arrow.down.right", accessibilityDescription: "切换全屏"); item.action = #selector(toggleFullScreen)
-        case "save": item.label = "保存"; item.image = NSImage(systemSymbolName: "square.and.arrow.down", accessibilityDescription: "保存到原文件"); item.action = #selector(saveFile)
+        case "storage": item.label = "选择本次保存目录"; item.image = NSImage(systemSymbolName: "folder.badge.gearshape", accessibilityDescription: "选择本次保存目录"); item.action = #selector(chooseSaveDirectory)
+        case "save": item.label = "保存"; item.image = NSImage(systemSymbolName: "square.and.arrow.down", accessibilityDescription: "保存绘图"); item.action = #selector(saveFile)
         case "status": item.view = status
         default: return nil
         }
@@ -394,6 +444,23 @@ final class ExcalidrawWindowController: NSObject, NSWindowDelegate, NSToolbarDel
     @objc private func openFile() { ExcalidrawWindowManager.shared.chooseFile() }
     @objc private func fit() { if isReady { webView.evaluateJavaScript("window.dboardDrawing.fit()") } }
     @objc private func saveFile() { save() }
+    @objc private func chooseSaveDirectory() {
+        guard !isSaving, window.attachedSheet == nil else { return }
+        let panel = NSOpenPanel()
+        panel.title = "选择当前绘图的保存目录"
+        panel.message = "仅用于当前绘图，不更改首页画布的默认目录。"
+        panel.prompt = "本次使用此目录"
+        panel.directoryURL = saveDirectory ?? (document.isUntitled ? DrawingLibrary.shared.storageDirectory : document.url.deletingLastPathComponent())
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = true
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            do { try self?.selectSaveDirectory(url) }
+            catch { self?.present(error.localizedDescription) }
+        }
+    }
     @objc private func toggleFullScreen() { window.toggleFullScreen(nil) }
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         let url = navigationAction.request.url

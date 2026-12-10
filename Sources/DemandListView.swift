@@ -52,9 +52,12 @@ enum DemandCompletedCatalog {
 
 struct DemandListView: View {
     @EnvironmentObject var vm: DBoardViewModel
+    @EnvironmentObject private var theme: ThemeManager
     @ObservedObject var store: DemandArchiveStore
     var openDemand: ((DItem) -> Void)? = nil
+    var openCompleted: ((CompletedDemandEntry) -> Void)? = nil
     var workspaceKeyboard = false
+    @State private var suspendedExpanded = false
 
     var body: some View {
         let open = vm.visibleOpenDemands
@@ -62,6 +65,7 @@ struct DemandListView: View {
         let archives = vm.filteredArchiveRecords
         let isDefault = vm.isDefaultDemandList
         let inProgressExpanded = vm.workspaceInProgressExpanded
+        let paused = vm.filteredItems.filter { $0.status == .suspended }
         let count = vm.filteredDemandCount
         let showCompleted = !completed.isEmpty || !archives.isEmpty || (isDefault && count > 0)
 
@@ -100,35 +104,66 @@ struct DemandListView: View {
                 actionTitle: vm.knownDemandCount == 0 ? nil : "查看全部", action: { vm.showDemands() })
         } else {
             if !isDefault || inProgressExpanded {
-                VStack(spacing: 10) {
-                    ForEach(open, id: \.id) { item in
-                        Group {
-                            if let openDemand {
-                                WorkspaceDemandRow(item: item, detail: item.demandStatusLabel) { openDemand(item) }
-                                    .accessibilityIdentifier("workspace-demand-open-" + item.id)
-                                    .workspaceKeyboardControl("workspace-demand-open-" + item.id, enabled: workspaceKeyboard)
-                                    .contextMenu {
-                                        Button("独立打开", systemImage: "macwindow") {
-                                            vm.openWorkspaceDemandWindow(item)
-                                        }
-                                    }
-                                    .padding(.horizontal, 16)
-                            } else {
-                                ItemCardView(item: item, appearDelay: 0, workspaceKeyboard: workspaceKeyboard)
-                            }
-                        }.id(item.id)
-                    }
+                demandRows(open).padding(.horizontal, 4)
+            }
+            if isDefault && !paused.isEmpty {
+                Button { suspendedExpanded.toggle() } label: {
+                    HStack(spacing: 8) {
+                        Label("挂起", systemImage: "pause.circle").dboardHeading(size: 15)
+                        Text("\(paused.count)").dboardFont(size: 12).foregroundStyle(.secondary).monospacedDigit()
+                        Image(systemName: suspendedExpanded ? "chevron.down" : "chevron.right")
+                            .dboardFont(size: 10).foregroundStyle(.secondary)
+                    }.frame(minHeight: 28).contentShape(Rectangle())
+                }.demandButtonStyle(.plain)
+                    .accessibilityLabel("\(suspendedExpanded ? "收起" : "展开")挂起需求，\(paused.count) 项")
+                    .accessibilityIdentifier("suspended-section-toggle").demandKeyboardID("suspended-section-toggle")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20).padding(.bottom, 8)
+                if suspendedExpanded {
+                    demandRows(paused).padding(.horizontal, 4)
                 }
-                .padding(.horizontal, 4)
             }
             if showCompleted {
                 DemandArchiveSection(store: store, filteredRecords: archives,
-                                     currentItems: completed, embedded: true, collapsible: vm.demandFilter != .completed)
+                                     currentItems: completed, embedded: true, collapsible: vm.demandFilter != .completed,
+                                     openCompleted: openCompleted)
             }
         }
         if !showCompleted, let error = store.error, [.all, .completed].contains(vm.demandFilter) {
             Label(error, systemImage: "exclamationmark.triangle")
                 .dboardFont(size: 11).foregroundStyle(.orange).padding(.horizontal, 20)
+        }
+    }
+
+    @ViewBuilder
+    private func demandRows(_ items: [DItem]) -> some View {
+        if openDemand != nil {
+            // Compact rows keep exact positions for keyboard navigation and scroll restoration.
+            VStack(spacing: theme.current.rowSpacing) {
+                ForEach(items, id: \.id) { item in demandRow(item).id(item.id) }
+            }
+        } else {
+            // Sidebar resizing must not build offscreen detail cards when crossing into inline layout.
+            LazyVStack(spacing: theme.current.rowSpacing) {
+                ForEach(items, id: \.id) { item in demandRow(item).id(item.id) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func demandRow(_ item: DItem) -> some View {
+        if let openDemand {
+            WorkspaceDemandRow(item: item, detail: item.demandStatusLabel) { openDemand(item) }
+                .accessibilityIdentifier("workspace-demand-open-" + item.id)
+                .workspaceKeyboardControl("workspace-demand-open-" + item.id, enabled: workspaceKeyboard)
+                .contextMenu {
+                    Button("独立打开", systemImage: "macwindow") {
+                        vm.openWorkspaceDemandWindow(item)
+                    }
+                }
+                .padding(.horizontal, 16)
+        } else {
+            ItemCardView(item: item, appearDelay: 0, workspaceKeyboard: workspaceKeyboard)
         }
     }
 }

@@ -7,7 +7,6 @@ struct TryHealthView: View {
     var close: (() -> Void)? = nil
     @State private var settingsPresented = false
     @State private var settingsDraft = HealthSettings()
-    @State private var exerciseDraft: HealthExerciseDraft?
     @State private var cupDrinking = false
     @State private var todayHistoryExpanded = true
     @State private var allHistoryPresented = false
@@ -19,11 +18,9 @@ struct TryHealthView: View {
             let reference = max(context.date, Date())
             let value = store.snapshot(at: reference)
             if dashboardPresented {
-                HealthDashboardView(value: value, now: reference, store: store,
-                    editExercise: { presentExercise($0) }, back: { dashboardPresented = false })
+                HealthDashboardView(value: value, now: reference, store: store, back: { dashboardPresented = false })
             } else if allHistoryPresented {
-                HealthAllHistoryView(value: value, now: reference, store: store,
-                    editExercise: { presentExercise($0) }, back: { allHistoryPresented = false })
+                HealthAllHistoryView(value: value, now: reference, store: store, back: { allHistoryPresented = false })
             } else {
                 content(value, at: reference)
             }
@@ -36,13 +33,6 @@ struct TryHealthView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { if notice == value { notice = nil } }
         }
         .popover(isPresented: $settingsPresented) { settingsForm }
-        .popover(item: $exerciseDraft) { draft in
-            HealthExerciseScheduleForm(store: store, draft: draft) {
-                exerciseDraft = nil
-            } onSaved: {
-                exerciseDraft = nil; notice = "运动安排已保存"
-            }
-        }
         .disclosureGroupStyle(TryDisclosureStyle())
         .dboardThemeAccent()
     }
@@ -70,20 +60,11 @@ struct TryHealthView: View {
                     } label: { Label("目标与习惯", systemImage: "slider.horizontal.3") }
                         .demandButtonStyle(TryControlStyle()).demandKeyboardID("health-settings")
                 }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 16)], spacing: 16) {
-                    desk(value, today, at: now)
-                    water(value, today, at: now)
-                    exercise(value, at: now)
-                }
-                let plans = store.pendingExercise(at: now)
-                if !plans.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("运动安排").dboardFont(size: 14, weight: .medium)
-                        ForEach(plans) { item in
-                            exerciseRow(item, at: now)
-                            if item.id != plans.last?.id { Divider() }
-                        }
-                    }.padding(18).workspaceSurface()
+                Grid(alignment: .topLeading, horizontalSpacing: 16) {
+                    GridRow {
+                        desk(value, today, at: now)
+                        water(value, today, at: now)
+                    }
                 }
                 if let error = store.error ?? monitor.notice {
                     Text(error).dboardFont(size: 12).foregroundStyle(.orange)
@@ -118,17 +99,6 @@ struct TryHealthView: View {
                                         Button("撤销") { _ = store.removeWater(id) }
                                             .demandButtonStyle(TryControlStyle())
                                             .demandKeyboardID("health-water-undo-" + id)
-                                    case .deleteExercise(let id):
-                                        HStack(spacing: 8) {
-                                            if let record = today.exercise.first(where: { $0.id == id }), record.endsAt != nil {
-                                                Button("修改") { presentExercise(record) }
-                                                    .demandButtonStyle(TryControlStyle())
-                                                    .demandKeyboardID("health-exercise-edit-" + id)
-                                            }
-                                            Button("删除") { _ = store.removeExercise(id) }
-                                                .demandButtonStyle(TryControlStyle())
-                                                .demandKeyboardID("health-exercise-delete-" + id)
-                                        }
                                     }
                                 }
                                 .padding(.vertical, 8)
@@ -157,7 +127,7 @@ struct TryHealthView: View {
         return DisclosureGroup {
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(days) { day in
-                    HealthHistoryDayView(day: day, store: store, editExercise: { presentExercise($0) })
+                    HealthHistoryDayView(day: day, store: store)
                 }
                 if days.isEmpty {
                     Text("最近三十天暂无记录").dboardFont(size: 12).foregroundStyle(theme.current.textSecondary)
@@ -202,7 +172,7 @@ struct TryHealthView: View {
                     if value.mode == .paused { _ = store.resume() } else { _ = store.pause() }
                 }.demandButtonStyle(TryControlStyle()).dboardFont(size: 11).demandKeyboardID("health-desk-toggle")
             }
-        }.padding(20).frame(maxWidth: .infinity, minHeight: 255, alignment: .topLeading).workspaceSurface(radius: 17)
+        }.padding(20).frame(maxWidth: .infinity, minHeight: 255, maxHeight: .infinity, alignment: .topLeading).workspaceSurface(radius: 17)
     }
     private func water(_ value: HealthDocument, _ today: HealthDay, at now: Date) -> some View {
         let total = today.water.map(\.ml).reduce(0, +)
@@ -275,53 +245,8 @@ struct TryHealthView: View {
                         .demandButtonStyle(TryControlStyle()).dboardFont(size: 11).demandKeyboardID("health-water-undo-last")
                 }
             }
-        }.padding(20).frame(maxWidth: .infinity, minHeight: 255, alignment: .topLeading).workspaceSurface(radius: 17)
+        }.padding(20).frame(maxWidth: .infinity, minHeight: 255, maxHeight: .infinity, alignment: .topLeading).workspaceSurface(radius: 17)
     }
-    private func exercise(_ value: HealthDocument, at now: Date) -> some View {
-        let count = store.weekExerciseCount(at: now)
-        return VStack(alignment: .leading, spacing: 14) {
-            Label("本周运动", systemImage: "figure.walk").dboardFont(size: 12).foregroundStyle(theme.current.textSecondary)
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text("\(count)").dboardFont(size: 40, weight: .semibold, design: .rounded)
-                Text(value.settings.weeklyExerciseGoal > 0 ? "/ \(value.settings.weeklyExerciseGoal) 次" : "次")
-                    .dboardFont(size: 12).foregroundStyle(theme.current.textSecondary)
-            }
-            Text(value.settings.weeklyExerciseGoal > 0 && count >= value.settings.weeklyExerciseGoal ?
-                "本周目标已完成" : "提前安排，结束后自动计为完成")
-                .dboardFont(size: 12).foregroundStyle(theme.current.textSecondary)
-            Spacer(minLength: 0)
-            Button { presentExercise() } label: {
-                Label("安排运动", systemImage: "calendar.badge.plus").frame(maxWidth: .infinity)
-            }.demandButtonStyle(WorkspaceActionStyle()).demandKeyboardID("health-exercise-add")
-        }.padding(20).frame(maxWidth: .infinity, minHeight: 255, alignment: .topLeading).workspaceSurface(radius: 17)
-    }
-
-    private func exerciseRow(_ item: HealthExercise, at now: Date) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(item.title).dboardFont(size: 13, weight: .medium)
-                Text(item.timeRange(relativeTo: now)).dboardFont(size: 12)
-                    .foregroundStyle(theme.current.textSecondary)
-                Text(item.status(at: now)).dboardFont(size: 10)
-                    .foregroundStyle(item.isCompleted(at: now) ? theme.current.textSecondary : theme.current.accentPrimary)
-            }.frame(maxWidth: .infinity, alignment: .leading)
-            if item.endsAt != nil {
-                Button("修改") { presentExercise(item) }
-                    .demandButtonStyle(TryControlStyle()).demandKeyboardID("health-exercise-edit-" + item.id)
-            }
-            Button(item.isCompleted(at: now) ? "删除" : "取消") {
-                withAnimation(.easeInOut(duration: 0.2)) { _ = store.removeExercise(item.id) }
-            }.demandButtonStyle(TryControlStyle()).demandKeyboardID("health-exercise-delete-" + item.id)
-        }.padding(.vertical, 4)
-    }
-
-    private func presentExercise(_ item: HealthExercise? = nil) {
-        let nextHalfHour = Date(timeIntervalSince1970: (floor(Date().timeIntervalSince1970 / 1800) + 1) * 1800)
-        let start = item.map { Date(timeIntervalSince1970: $0.at) } ?? nextHalfHour
-        exerciseDraft = HealthExerciseDraft(editingID: item?.id, title: item?.title ?? "",
-            startsAt: start, endsAt: item?.endsAt.map { Date(timeIntervalSince1970: $0) } ?? start.addingTimeInterval(3600))
-    }
-
     private func deskStatus(_ value: HealthDocument) -> String? {
         switch value.mode {
         case .away: return "已离座，解锁后开始新的一段"
@@ -336,10 +261,8 @@ struct TryHealthView: View {
             Stepper("杯子容量 \(settingsDraft.cupML) ml", value: $settingsDraft.cupML, in: 50...2000, step: 50)
             Stepper(settingsDraft.waterGoalML == 0 ? "每日喝水目标 · 暂不设置" : "每日喝水目标 \(settingsDraft.waterGoalML) ml",
                 value: $settingsDraft.waterGoalML, in: 0...5000, step: 250)
-            Stepper(settingsDraft.weeklyExerciseGoal == 0 ? "每周运动目标 · 暂不设置" : "每周运动 \(settingsDraft.weeklyExerciseGoal) 次",
-                value: $settingsDraft.weeklyExerciseGoal, in: 0...14)
             Stepper("连续办公 \(HealthDuration.text(Double(settingsDraft.deskReminderMinutes * 60)))后提示", value: $settingsDraft.deskReminderMinutes, in: 10...180, step: 5)
-            Text("喝水和运动目标由你决定；0 表示暂不设目标。").dboardFont(size: 11).foregroundStyle(.secondary)
+            Text("每日喝水目标设为 0 表示暂不设置。").dboardFont(size: 11).foregroundStyle(.secondary)
             HStack {
                 Button("取消") { settingsPresented = false }.demandButtonStyle(TryControlStyle())
                 Spacer()
@@ -349,63 +272,6 @@ struct TryHealthView: View {
         }.padding(24).frame(width: 390).dboardFont(size: 13)
     }
 
-}
-
-private struct HealthExerciseDraft: Identifiable {
-    let id = UUID()
-    var editingID: String?
-    var title: String
-    var startsAt: Date
-    var endsAt: Date
-}
-
-private struct HealthExerciseScheduleForm: View {
-    @ObservedObject var store: HealthStore
-    @State var draft: HealthExerciseDraft
-    let onClose: () -> Void
-    let onSaved: () -> Void
-    @State private var error: String?
-    @EnvironmentObject private var theme: ThemeManager
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text(draft.editingID == nil ? "安排运动" : "修改运动安排").dboardFont(size: 20, weight: .semibold)
-            TextField("例如羽毛球、散步、力量训练", text: $draft.title)
-                .textFieldStyle(.roundedBorder).accessibilityLabel("运动内容")
-                .demandKeyboardID("health-exercise-title")
-            DatePicker("开始", selection: $draft.startsAt, displayedComponents: [.date, .hourAndMinute])
-                .demandKeyboardID("health-exercise-start")
-                .onChange(of: draft.startsAt) { old, new in
-                    draft.endsAt = new.addingTimeInterval(max(60, draft.endsAt.timeIntervalSince(old)))
-                }
-            DatePicker("结束", selection: $draft.endsAt, displayedComponents: [.date, .hourAndMinute])
-                .demandKeyboardID("health-exercise-end")
-            Text(draft.endsAt > draft.startsAt ?
-                HealthDuration.text(draft.endsAt.timeIntervalSince(draft.startsAt)) : "结束时间需晚于开始时间")
-                .dboardFont(size: 12).foregroundStyle(theme.current.textSecondary)
-            Text("结束后自动计为完成；计划有变动可修改或取消。")
-                .dboardFont(size: 11).foregroundStyle(theme.current.textSecondary)
-            if let error = error ?? store.error {
-                Text(error).dboardFont(size: 12).foregroundStyle(.orange)
-            }
-            HStack {
-                Button("取消") { onClose() }.demandButtonStyle(TryControlStyle())
-                    .demandKeyboardID("health-exercise-dismiss")
-                Spacer()
-                Button("保存安排") {
-                    if store.scheduleExercise(id: draft.editingID, title: draft.title,
-                        startsAt: draft.startsAt, endsAt: draft.endsAt) {
-                        onSaved()
-                    } else {
-                        error = store.error ?? "请填写运动内容，时间范围应在 1 分钟到 24 小时之间。"
-                    }
-                }.demandButtonStyle(WorkspaceActionStyle(prominent: true))
-                    .demandKeyboardID("health-exercise-save").keyboardShortcut(.return, modifiers: .command)
-                    .disabled(draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                        draft.endsAt.timeIntervalSince(draft.startsAt) < 60 ||
-                        draft.endsAt.timeIntervalSince(draft.startsAt) > 86400)
-            }
-        }.padding(24).frame(width: 420).dboardFont(size: 13)
-    }
 }
 
 private struct HealthCupView: View {
@@ -477,11 +343,6 @@ struct TryHealthQuickCard: View {
                     Text("累计 \(HealthDuration.text(day.deskSeconds))")
                     Text("今天喝水 \(day.water.map(\.ml).reduce(0, +)) ml")
                     Text("今天离座 \(day.breakCount(at: context.date)) 次")
-                    Text("本周运动 \(store.weekExerciseCount(at: context.date)) 次")
-                    if let next = store.pendingExercise(at: context.date).first {
-                        Text("\(next.title) · \(next.timeRange(relativeTo: context.date))")
-                            .foregroundStyle(theme.current.accentPrimary)
-                    }
                 }.dboardFont(size: 14).foregroundStyle(theme.current.textSecondary)
                 Spacer(minLength: 0)
                 HStack(spacing: 8) {

@@ -288,7 +288,7 @@ final class DBoardViewModel: ObservableObject {
     }
 
     private func hasWorkspaceRow(_ id: String, on page: WorkspacePage) -> Bool {
-        if page == .overview { return items.contains { $0.id == id && $0.status != .completed } }
+        if page == .overview { return DemandMatrix.openItems(items).contains { $0.id == id } }
         return (!isDefaultDemandList || workspaceInProgressExpanded) && visibleOpenDemands.contains { $0.id == id }
     }
 
@@ -591,7 +591,7 @@ final class DBoardViewModel: ObservableObject {
     }
 
     func canRequestAcceptance(for item: DItem) -> Bool {
-        item.canAcceptDemand || archiveJournal.entries[item.id].map { $0.state != .removed } == true
+        item.canConfirmCompletion || archiveJournal.entries[item.id].map { $0.state != .removed } == true
     }
 
     func cycleStatus(_ id: String) {
@@ -866,8 +866,14 @@ struct DBoardRootView: View {
                 wideWorkspace = current
                 if workspaceSpace == .main, previous && !current, page == .demands, let id = vm.selectedID,
                    vm.visibleOpenDemands.contains(where: { $0.id == id }) {
-                    vm.expandedIDs.insert(id)
-                    vm.revealWorkspaceRow(id)
+                    // The sidebar already animates the available width. Restore the selected inline
+                    // card atomically rather than starting a second expansion/scroll animation.
+                    var transaction = Transaction(animation: nil)
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) {
+                        vm.expandedIDs.insert(id)
+                        vm.revealWorkspaceRow(id)
+                    }
                 }
             }
         }
@@ -888,9 +894,12 @@ struct DBoardRootView: View {
                 }
             case .demands:
                 DemandListView(store: vm.demandArchives, openDemand: showsDetail ? { vm.selectWorkspaceDemand($0.id) } : nil,
+                               openCompleted: showsDetail ? { vm.selectWorkspaceDemand($0.selectionID) } : nil,
                                workspaceKeyboard: true)
             case .todos:
                 TodaySection()
+            case .drawings:
+                WorkspaceDrawings(items: vm.items, archives: vm.demandArchives)
             case .history:
                 DemandArchiveSection(store: vm.demandArchives)
                 if !vm.prevSecs.isEmpty {
@@ -1238,6 +1247,7 @@ struct DemandProgressHistoryView: View {
 
 // MARK: - 需求卡片
 struct ItemCardView: View {
+    @Environment(\.showsDemandOrganizationActions) private var showsOrganizationActions
     @ObservedObject private var chatPrivacy = DemandChatPrivacy.shared
     @EnvironmentObject var vm: DBoardViewModel
     @EnvironmentObject var theme: ThemeManager
@@ -1253,6 +1263,11 @@ struct ItemCardView: View {
     @State private var detailExpanded = true
     @State private var hovered = false
     var expanded: Bool { showsStickyHeader || (isolatedExpansion ? detailExpanded : vm.expandedIDs.contains(item.id)) }
+    private var showsWorkflowBeforeSummary: Bool {
+        workflowBeforeSummary || item.canConfirmManualIntegration ||
+            (item.status == .inProgress && !item.isIncident &&
+             (item.demandPhase == .integrating || item.demandPhase == .waitingAcceptance))
+    }
     var pcolor: Color { item.priority.color }
     var projC: Color { .secondary }
     var showDesc: Bool { !item.title.isEmpty && item.title != "（待补充）" && item.title != item.displayTitle }
@@ -1330,11 +1345,14 @@ struct ItemCardView: View {
                     }
                 }
             }
+                if expanded && showsWorkflowBeforeSummary && !workflowBeforeSummary {
+                    workflowActions.padding(.top, 6)
+                }
                 if vm.archivingIDs.contains(item.id) {
                     HStack(spacing: 8) { ProgressView().controlSize(.small); Text("归档处理中…").dboardFont(size: 11) }
                 }
                 if expanded {
-                    if prioritizesWorkflow && !workflowBeforeSummary { workflowActions.id(WorkspaceDemandSection.workflow) }
+                    if prioritizesWorkflow && !showsWorkflowBeforeSummary { workflowActions.id(WorkspaceDemandSection.workflow) }
                     DemandContextView(item: item)
                     cardDetails
                     IncidentResultView(item: item)
@@ -1342,9 +1360,8 @@ struct ItemCardView: View {
                     DemandHandoffView(item: item)
                     DemandReleaseChecklistView(item: item)
                     DemandWorktreesSection(item: item)
-                    DemandArtifactsButton(item: item)
                     if !item.isIncident || item.execution != nil { DemandDebuggingView(item: item) }
-                    if !prioritizesWorkflow { workflowActions }
+                    if !prioritizesWorkflow && !showsWorkflowBeforeSummary { workflowActions }
                 }
         }
         .contentShape(Rectangle())
@@ -1372,24 +1389,33 @@ struct ItemCardView: View {
             if item.isIncident && item.status == .completed {
                 actionBtn("恢复排查", "arrow.uturn.backward") { vm.reopenIncident(item) }
             } else if vm.canRequestAcceptance(for: item) {
-                actionBtn(vm.archivingIDs.contains(item.id) ? "正在完成…" : (item.isIncident ? "完结排查" : "确认验收"),
+                actionBtn(vm.archivingIDs.contains(item.id) ? "正在完成…" : (item.isIncident ? "完结排查" : "完结需求"),
                           "checkmark.circle") { vm.completeItem(item, keepWorkspace: workspaceKeyboard && isolatedExpansion) }
                     .workspaceKeyboardControl("workspace-detail-accept-" + item.id, enabled: workspaceKeyboard && isolatedExpansion)
                     .disabled(vm.archivingIDs.contains(item.id))
             }
             Spacer()
-            Menu {
-                Menu("调整优先级") {
-                    ForEach(ItemPriority.allCases, id: \.self) { p in
-                        Button { if p != item.priority { vm.setPriority(item.id, p) } } label: {
-                            Label(p.title, systemImage: p == item.priority ? "checkmark" : "circle")
+            if isolatedExpansion && (item.status == .inProgress || item.status == .suspended) {
+                let paused = item.status == .suspended
+                actionBtn(paused ? "恢复需求" : "暂停需求", paused ? "play" : "pause", tint: .primary) {
+                    vm.cycleToStatus(item.id, target: paused ? .inProgress : .suspended, keepWorkspace: workspaceKeyboard)
+                }
+                .workspaceKeyboardControl("workspace-detail-pause-" + item.id, enabled: workspaceKeyboard)
+            }
+            if showsOrganizationActions {
+                Menu {
+                    Menu("调整优先级") {
+                        ForEach(ItemPriority.allCases, id: \.self) { p in
+                            Button { if p != item.priority { vm.setPriority(item.id, p) } } label: {
+                                Label(p.title, systemImage: p == item.priority ? "checkmark" : "circle")
+                            }
                         }
                     }
-                }
-                Divider()
-                Button("删除需求", systemImage: "trash", role: .destructive) { vm.deleteItem(item) }
-            } label: { Label("更多", systemImage: "ellipsis").dboardFont(size: 12) }
-            .demandMenuStyle(.borderlessButton).fixedSize()
+                    Divider()
+                    Button("删除需求", systemImage: "trash", role: .destructive) { vm.deleteItem(item) }
+                } label: { Label("更多", systemImage: "ellipsis").dboardFont(size: 12) }
+                .demandMenuStyle(.borderlessButton).fixedSize()
+            }
         }.padding(.top, 4)
     }
 
@@ -1407,7 +1433,7 @@ struct ItemCardView: View {
         HStack(spacing: 8) {
             Circle().fill(pcolor).frame(width: 6, height: 6)
             Text(item.displayTitle)
-                .font(fm.font(14, weight: .semibold))
+                .dboardHeading(size: 14)
                 .lineLimit(expanded ? nil : 2)
                 .foregroundStyle(theme.current.textPrimary)
             Spacer()
@@ -1438,8 +1464,17 @@ struct ItemCardView: View {
                 }
                 if !showsStickyHeader {
                     StatusPill(status: item.status, onTap: {}, onSelect: { vm.cycleToStatus(item.id, target: $0) },
-                               detail: item.demandPhase?.rawValue, canComplete: vm.canRequestAcceptance(for: item))
+                               detail: item.demandPhase?.rawValue, canComplete: vm.canRequestAcceptance(for: item),
+                               allowsSuspension: isolatedExpansion)
                         .fixedSize()
+                    if expanded && !isolatedExpansion && item.status == .suspended {
+                        Button("恢复需求", systemImage: "play") {
+                            vm.cycleToStatus(item.id, target: .inProgress)
+                        }
+                        .demandButtonStyle(WorkspaceActionStyle()).fixedSize()
+                        .accessibilityIdentifier("demand-inline-resume-" + item.id)
+                        .demandKeyboardID("demand-inline-resume-" + item.id)
+                    }
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
             if !showsStickyHeader { cardTools }
@@ -1533,6 +1568,9 @@ struct ItemCardView: View {
 
     @ViewBuilder
     private var contextMenuContent: some View {
+        if !isolatedExpansion {
+            Button("打开详情", systemImage: "macwindow") { vm.openWorkspaceDemandWindow(item) }
+        }
         Button("复制现状", systemImage: "doc.text") { vm.copyCurrentState(item.id) }
         Button("复制代码审查", systemImage: "checkmark.bubble") { vm.copyReviewTask(item.id) }
         Button("追加变更咒言", systemImage: "wand.and.stars") { vm.openDemandEditor(.changes, item: item) }
@@ -1565,29 +1603,36 @@ struct ItemCardView: View {
             Label("复制编号 \(item.id)", systemImage: "number")
         }
         Divider()
-        Menu("切换状态") {
-            ForEach([ItemStatus.pending, .inProgress, .completed, .suspended], id: \.rawValue) { s in
-                Button {
-                    if item.status != s { vm.cycleToStatus(item.id, target: s) }
-                } label: {
-                    HStack {
-                        Text(s.label)
-                        if item.status == s { Image(systemName: "checkmark") }
-                    }
-                }.disabled(s == .completed && !vm.canRequestAcceptance(for: item))
+        let targets = StatusPill.targets(from: item.status, allowsSuspension: isolatedExpansion)
+        if !targets.isEmpty {
+            Menu("切换状态") {
+                ForEach(targets, id: \.rawValue) { s in
+                    Button {
+                        if item.status != s { vm.cycleToStatus(item.id, target: s) }
+                    } label: {
+                        HStack {
+                            Text(s.label)
+                            if item.status == s { Image(systemName: "checkmark") }
+                        }
+                    }.disabled(s == .completed && !vm.canRequestAcceptance(for: item))
+                }
             }
         }
-        Menu("调整优先级") {
-            ForEach(ItemPriority.allCases, id: \.self) { p in
-                Button { if p != item.priority { vm.setPriority(item.id, p) } } label: {
-                    HStack { Text(p.title); if item.priority == p { Image(systemName: "checkmark") } }
+        if showsOrganizationActions {
+            Menu("调整优先级") {
+                ForEach(ItemPriority.allCases, id: \.self) { p in
+                    Button { if p != item.priority { vm.setPriority(item.id, p) } } label: {
+                        HStack { Text(p.title); if item.priority == p { Image(systemName: "checkmark") } }
+                    }
                 }
             }
         }
         Divider()
         Button(item.isIncident ? "完成" : "确认验收", systemImage: "checkmark.circle") { vm.completeItem(item) }
             .disabled(!vm.canRequestAcceptance(for: item))
-        Button(role: .destructive) { vm.deleteItem(item) } label: { Label("删除", systemImage: "trash") }
+        if showsOrganizationActions {
+            Button(role: .destructive) { vm.deleteItem(item) } label: { Label("删除", systemImage: "trash") }
+        }
     }
 }
 
@@ -1598,6 +1643,13 @@ struct StatusPill: View {
     var onSelect: ((ItemStatus) -> Void)? = nil
     var detail: String? = nil
     var canComplete = true
+    var allowsSuspension = true
+
+    static func targets(from status: ItemStatus, allowsSuspension: Bool) -> [ItemStatus] {
+        if allowsSuspension { return [.pending, .inProgress, .completed, .suspended] }
+        return status == .suspended ? [] : [.pending, .inProgress, .completed]
+    }
+
     var fg: Color {
         switch status {
         case .pending: return .secondary
@@ -1607,22 +1659,33 @@ struct StatusPill: View {
         }
     }
     var body: some View {
-        Menu {
-            ForEach([ItemStatus.pending, .inProgress, .completed, .suspended], id: \.rawValue) { target in
-                Button {
-                    if let onSelect { onSelect(target) }
-                } label: {
-                    if target == status { Label(target.label, systemImage: "checkmark") }
-                    else { Text(target.label) }
-                }.disabled(target == .completed && !canComplete)
+        let targets = Self.targets(from: status, allowsSuspension: allowsSuspension)
+        if targets.isEmpty {
+            badge
+        } else {
+            Menu {
+                ForEach(targets, id: \.rawValue) { target in
+                    Button {
+                        onSelect?(target)
+                    } label: {
+                        if target == status { Label(target.label, systemImage: "checkmark") }
+                        else if target == .suspended { Text("暂停") }
+                        else if status == .suspended && target == .inProgress { Text("恢复进行中") }
+                        else { Text(target.label) }
+                    }.disabled(target == .completed && !canComplete)
+                }
+            } label: {
+                badge
             }
-        } label: {
-            Text(detail.map { "\(status.label) · \($0)" } ?? status.label).dboardFont(size: 11)
-                .foregroundStyle(fg).padding(.horizontal, 8).padding(.vertical, 4)
-                .background(fg.opacity(0.08), in: Capsule())
+            .demandMenuStyle(.button).buttonStyle(DBoardPlainButtonStyle()).menuIndicator(.hidden).fixedSize()
+            .dboardFont(size: 11)
         }
-        .demandMenuStyle(.button).buttonStyle(DBoardPlainButtonStyle()).menuIndicator(.hidden).fixedSize()
-        .dboardFont(size: 11)
+    }
+
+    private var badge: some View {
+        Text(detail.map { "\(status.label) · \($0)" } ?? status.label).dboardFont(size: 11)
+            .foregroundStyle(fg).padding(.horizontal, 8).padding(.vertical, 4)
+            .background(fg.opacity(0.08), in: Capsule())
     }
 }
 
@@ -1931,7 +1994,6 @@ struct IconBtn: View {
 }
 
 struct FooterView: View {
-    @ObservedObject private var cookieReminder = DouyinCookieReminderStore.shared
     @EnvironmentObject var vm: DBoardViewModel
     @EnvironmentObject var theme: ThemeManager
     @Environment(\.openSettings) private var openSettings
@@ -1952,13 +2014,6 @@ struct FooterView: View {
                 Button("立即同步钉钉") { vm.doSyncNow() }
                 Button(vm.expandedIDs.isEmpty ? "展开全部需求" : "折叠全部需求") {
                     if vm.expandedIDs.isEmpty { vm.expandAll() } else { vm.collapseAll() }
-                }
-                Divider()
-                ForEach(OpsAction.all) { op in
-                    Button(op.title + (op.id == OpsAction.douyinCookie.id
-                        ? cookieReminder.expiry.map { "（" + $0.summary + "）" } ?? "" : "")) {
-                        OpsRunner.shared.requestRun(op)
-                    }
                 }
             } label: { Image(systemName: "ellipsis.circle") }
             .demandMenuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()

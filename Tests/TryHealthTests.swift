@@ -104,7 +104,7 @@ final class TryHealthTests: XCTestCase {
         }
     }
 
-    func testWaterExerciseSettingsPersistAndCorrectionsRemoveOnlyTheirOwnRecords() throws {
+    func testWaterSettingsPersistAndUndoRemovesOnlyTheSelectedDrink() throws {
         try isolated { store in
             XCTAssertTrue(store.fillCup(at: start.addingTimeInterval(-2)))
             XCTAssertFalse(store.fillCup(at: start.addingTimeInterval(-1)))
@@ -112,19 +112,13 @@ final class TryHealthTests: XCTestCase {
             XCTAssertFalse(store.drinkCup(at: start.addingTimeInterval(1)))
             XCTAssertTrue(store.water(ml: 300, at: start.addingTimeInterval(2)))
             XCTAssertTrue(store.water(ml: 500, at: start.addingTimeInterval(60)))
-            XCTAssertTrue(store.exercise(title: "散步", minutes: 20, at: start))
-            XCTAssertTrue(store.exercise(title: "力量训练", minutes: 30, at: start.addingTimeInterval(60)))
             let key = HealthCalendar.key(start)
             let water = store.document.days[key]!.water.first!
-            let exercise = store.document.days[key]!.exercise.first!
             XCTAssertTrue(store.removeWater(water.id, at: start.addingTimeInterval(120)))
-            XCTAssertTrue(store.removeExercise(exercise.id, at: start.addingTimeInterval(120)))
             XCTAssertFalse(store.document.isCupFilled)
             XCTAssertEqual(store.document.days[key]?.water.map(\.ml), [300, 500])
-            XCTAssertEqual(store.weekExerciseCount(at: start), 1)
-            XCTAssertEqual(store.document.days[key]?.exercise.map(\.title), ["力量训练"])
             var settings = store.document.settings
-            settings.cupML = 350; settings.waterGoalML = 1800; settings.weeklyExerciseGoal = 3
+            settings.cupML = 350; settings.waterGoalML = 1800
             XCTAssertTrue(store.settings(settings))
             let restored = HealthStore(url: storeURL(store))
             XCTAssertEqual(restored.document.settings, settings)

@@ -57,7 +57,7 @@ enum DemandArchive {
             switch self {
             case .invalid: return "归档内容无法读取，已保留上次记录"
             case .missingNode: return "尚未配置归档文档，可先查看本机保留的归档"
-            case .remote: return "读取钉钉归档失败，当前保留上次记录；可重试或打开归档文档"
+            case .remote: return "读取钉钉归档失败，当前保留上次记录；可重试"
             }
         }
     }
@@ -121,7 +121,11 @@ enum DemandArchive {
             return record
         }
         func normalized(_ block: [String]) -> [String] {
-            block.map { $0.replacingOccurrences(of: #"[ \t]+$"#, with: "", options: .regularExpression) }
+            block.map {
+                $0.replacingOccurrences(of: #"[ \t]+$"#, with: "", options: .regularExpression)
+                    .replacingOccurrences(of: #"\["#, with: "[")
+                    .replacingOccurrences(of: #"\]"#, with: "]")
+            }
         }
         return local + remote.filter { record in
             guard !covered.contains(record.id) else { return false }

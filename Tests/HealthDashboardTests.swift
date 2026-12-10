@@ -15,11 +15,10 @@ final class HealthDashboardTests: XCTestCase {
         let yesterday = calendar.date(byAdding: .day, value: -1, to: now)!
         let old = calendar.date(byAdding: .day, value: -40, to: now)!
         let drink = HealthWater(at: now.addingTimeInterval(-60).timeIntervalSince1970, ml: 700)
-        let exercise = HealthExercise(at: yesterday.timeIntervalSince1970, title: "散步", minutes: 30)
         let document = HealthDocument(days: [
             HealthCalendar.key(old): HealthDay(water: [HealthWater(at: old.timeIntervalSince1970, ml: 1800)]),
             HealthCalendar.key(yesterday): HealthDay(deskSeconds: 7200, longestDeskSeconds: 3600,
-                water: [HealthWater(at: yesterday.timeIntervalSince1970, ml: 1400)], exercise: [exercise]),
+                water: [HealthWater(at: yesterday.timeIntervalSince1970, ml: 1400)]),
             HealthCalendar.key(now): HealthDay(deskSeconds: 3600, longestDeskSeconds: 1800, water: [drink])
         ], mode: .paused, checkpointAt: now.timeIntervalSince1970)
         let url = folder.appendingPathComponent("health.json")
@@ -61,7 +60,6 @@ final class HealthDashboardTests: XCTestCase {
         try click("health-history-water-undo-" + drink.id, window)
         XCTAssertTrue(store.document.days[HealthCalendar.key(now)]?.water.isEmpty == true)
         XCTAssertEqual(store.document.days[HealthCalendar.key(old)], document.days[HealthCalendar.key(old)])
-        XCTAssertEqual(store.document.days[HealthCalendar.key(yesterday)]?.exercise, [exercise])
         try click("health-dashboard-back", window)
         XCTAssertTrue(has(window, "health-dashboard-week"))
         let statistics = HealthStatistics(document: store.document,
@@ -83,7 +81,7 @@ final class HealthDashboardTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         let store = HealthStore(url: folder.appendingPathComponent("health.json"))
         let view = HealthDashboardView(value: store.document, now: Date(), store: store,
-            editExercise: { _ in }, back: {}, initialPerspective: .day)
+            back: {}, initialPerspective: .day)
             .disclosureGroupStyle(TryDisclosureStyle()).demandFloatingCanvas()
             .environmentObject(ThemeManager.shared).environmentObject(FontManager.shared)
         let window = DemandWorkspaceWindow(contentRect: NSRect(x: -10000, y: 0, width: 520, height: 740))

@@ -12,6 +12,10 @@ final class ThemeTests: XCTestCase {
             XCTAssertEqual(ThemeManager(defaults: defaults).current, .sand)
             manager.current = .glass
             XCTAssertEqual(ThemeManager(defaults: defaults).current, .glass)
+            for palette in [DBoardTheme.paper, .studio] {
+                manager.current = palette
+                XCTAssertEqual(ThemeManager(defaults: defaults).current, palette)
+            }
             manager.restoreDefault()
             XCTAssertEqual(ThemeManager(defaults: defaults).current, .indigo)
         }
@@ -131,6 +135,23 @@ final class ThemeTests: XCTestCase {
                         settle()
                         try bitmap(matrix).write(to: URL(fileURLWithPath: output + "/\(palette.id)-matrix-\(name).png"))
                         matrix.close()
+                        if palette.visualStyle != .ambient {
+                            main.selectedID = "D014"
+                            let desktop = NSWindow(contentRect: NSRect(x: -10000, y: 0, width: 1280, height: 740),
+                                styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+                            desktop.isReleasedWhenClosed = false
+                            desktop.appearance = NSAppearance(named: appearance)
+                            let desktopHost = NSHostingController(rootView: DBoardRootView()
+                                .environment(\.colorScheme, name == "dark" ? .dark : .light)
+                                .environmentObject(main).environmentObject(manager).environmentObject(FontManager.shared))
+                            desktopHost.sizingOptions = []
+                            desktop.contentViewController = desktopHost
+                            desktop.setContentSize(NSSize(width: 1280, height: 740))
+                            desktop.orderBack(nil)
+                            settle()
+                            try bitmap(desktop).write(to: URL(fileURLWithPath: output + "/\(palette.id)-desktop-\(name).png"))
+                            desktop.close()
+                        }
                         quick.model.scope = .development
                         main.workspacePage = .overview
                         settle()

@@ -301,6 +301,44 @@ final class DemandDeliveryWorkflow {
         try? store.withLock { try store.read()[key]?.documentURL }
     }
 
+    func submittedDocumentURL(for item: DItem) throws -> URL {
+        guard !item.isIncident, let link = item.reqFlow, link.isValid else {
+            throw DemandDeliveryError.message("该需求尚未关联需求流。")
+        }
+
+        func documentURL(_ value: String) -> URL? {
+            guard value.trimmed.range(of: #"^https://alidocs\.dingtalk\.com/i/nodes/[A-Za-z0-9_-]+(?:[?#]\S*)?$"#,
+                                      options: .regularExpression) != nil,
+                  let url = URL(string: value.trimmed) else { return nil }
+            return URL(string: "https://alidocs.dingtalk.com" + url.path)
+        }
+
+        let receipts = (try? store.read()) ?? [:]
+        let confirmed = Set(receipts.values.filter { $0.confirmed && $0.itemID == item.id && $0.reqID == link.id }
+            .compactMap { $0.documentURL.flatMap(documentURL) })
+        for milestone in item.milestones.reversed() where milestone.content == DemandDeliveryPlan.feedbackSummary {
+            guard let line = milestone.details.components(separatedBy: "\n").first,
+                  let prefix = ["技术说明：", "技术方案："].first(where: { line.hasPrefix($0) }),
+                  let url = documentURL(String(line.dropFirst(prefix.count))),
+                  confirmed.contains(url) else { continue }
+            return url
+        }
+        if confirmed.count == 1, let url = confirmed.first { return url }
+
+        let deliverables = try services.listDeliverables(link.id)
+        let submitted = Set(deliverables.items.compactMap { item -> URL? in
+            guard item["_tag"] as? String == "dev", let value = item["deliverableContent"] as? String else { return nil }
+            return documentURL(value)
+        })
+        guard submitted.count <= 1 else {
+            throw DemandDeliveryError.message("该需求有多份开发交付技术文档，请到需求流核对。")
+        }
+        guard let url = submitted.first else {
+            throw DemandDeliveryError.message("该需求的开发交付物中没有可打开的钉钉技术文档。")
+        }
+        return url
+    }
+
     private func recordProgress(_ plan: DemandDeliveryPlan, documentURL: String, at cacheURL: URL) -> Bool {
         let id = plan.item.id
         guard let latest = try? DItemStore.currentRecord(id: id, at: cacheURL),

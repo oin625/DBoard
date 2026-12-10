@@ -321,6 +321,8 @@ struct DBoardModule: Identifiable {
     let icon: String
     private let defaultShortcut: String
     var shortcut: String {
+        if id == "reqflow" { return "" }
+        if id == "bizmap" { return ShortcutPreferences.shared.binding(for: "reqflow")?.title ?? "" }
         let shortcutID = id != "logs" && WebWorkspacePage.allCases.contains { $0.moduleID == id } ? "webworkspace" : id
         guard ShortcutPreferences.defaultsBindings[shortcutID] != nil else { return defaultShortcut }
         return ShortcutPreferences.shared.binding(for: shortcutID)?.title ?? ""
@@ -358,7 +360,7 @@ struct DBoardModule: Identifiable {
 
     static let all: [DBoardModule] = [
         DBoardModule(id: "reply", title: "钉钉待回复", icon: "bubble.left.and.bubble.right", shortcut: "") { post("openReplyInbox") },
-        DBoardModule(id: "reqflow", title: "ReqFlow 需求流", icon: "point.3.connected.trianglepath.dotted", shortcut: "⌃E") { BizMapBoardWindowController.shared.toggleWindow(requirements: true) },
+        DBoardModule(id: "reqflow", title: "ReqFlow 需求流", icon: "point.3.connected.trianglepath.dotted", shortcut: "") { BizMapBoardWindowController.shared.toggleWindow(requirements: true) },
         DBoardModule(id: "bizmap", title: "BizMap 业务地图", icon: "map", shortcut: "") { BizMapBoardWindowController.shared.toggleWindow(requirements: false) },
         DBoardModule(id: "logs", title: "Audi 日志", icon: "doc.text.magnifyingglass", shortcut: "⌃L") { AppReleaseWindowController.shared.toggleLogs() },
         DBoardModule(id: "apprelease", title: "应用发布台", icon: "paperplane", shortcut: "⌃Q") { AppReleaseWindowController.shared.toggle() },

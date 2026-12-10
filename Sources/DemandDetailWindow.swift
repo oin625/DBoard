@@ -43,6 +43,17 @@ struct DemandEditorContent: View {
     }
 }
 
+private struct DemandOrganizationActionsKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    var showsDemandOrganizationActions: Bool {
+        get { self[DemandOrganizationActionsKey.self] }
+        set { self[DemandOrganizationActionsKey.self] = newValue }
+    }
+}
+
 private struct DemandDetailWindowRoot: View {
     @EnvironmentObject private var vm: DBoardViewModel
     let close: () -> Void
@@ -57,6 +68,7 @@ private struct DemandDetailWindowRoot: View {
                         vm.openDemandEditor(.inspect, item: current, section: vm.recentDemandSection(for: current))
                     }
                 })
+                .environment(\.showsDemandOrganizationActions, false)
                 .id(request.id)
             }
         }

@@ -11,46 +11,12 @@ enum TryWorkspaceModule: String, CaseIterable, Identifiable {
 struct HealthSettings: Codable, Equatable {
     var cupML = 350
     var waterGoalML = 0
-    var weeklyExerciseGoal = 0
     var deskReminderMinutes = 50
 }
 struct HealthWater: Codable, Equatable, Identifiable {
     var id = UUID().uuidString
     var at: Double
     var ml: Int
-}
-struct HealthExercise: Codable, Equatable, Identifiable {
-    var id = UUID().uuidString
-    var at: Double
-    var title: String
-    var minutes: Int
-    // nil denotes a historical, manually recorded exercise. Plans keep their
-    // end time so completion is deterministic across sleep, restart and reads.
-    var endsAt: Double?
-
-    func isCompleted(at now: Date) -> Bool {
-        endsAt.map { $0 <= now.timeIntervalSince1970 } ?? true
-    }
-    func status(at now: Date) -> String {
-        if isCompleted(at: now) { return endsAt == nil ? "已完成" : "已完成 · 按安排计入" }
-        return at <= now.timeIntervalSince1970 ? "进行中" : "待开始"
-    }
-    func timeRange(relativeTo now: Date = Date()) -> String {
-        guard let endsAt else { return HealthDuration.text(Double(minutes * 60)) }
-        let start = Date(timeIntervalSince1970: at)
-        let end = Date(timeIntervalSince1970: endsAt)
-        let calendar = Calendar.current
-        func day(_ date: Date) -> String {
-            if calendar.isDate(date, inSameDayAs: now) { return "今天" }
-            if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
-               calendar.isDate(date, inSameDayAs: tomorrow) { return "明天" }
-            return date.formatted(.dateTime.month().day())
-        }
-        let time = DateFormatter()
-        time.dateFormat = "HH:mm"
-        let endDay = calendar.isDate(start, inSameDayAs: end) ? "" : day(end) + " "
-        return "\(day(start)) \(time.string(from: start))–\(endDay)\(time.string(from: end))"
-    }
 }
 struct HealthBreak: Codable, Equatable, Identifiable {
     var id = UUID().uuidString
@@ -67,7 +33,6 @@ struct HealthDay: Codable, Equatable {
     var deskSeconds = 0.0
     var longestDeskSeconds = 0.0
     var water: [HealthWater] = []
-    var exercise: [HealthExercise] = []
     var breaks: [HealthBreak] = []
 
     func breakCount(at now: Date = Date(), calendar: Calendar = .current) -> Int {
@@ -219,7 +184,7 @@ final class HealthStore: ObservableObject {
                 guard value.version == 1, value.checkpointAt.isFinite,
                       value.continuousSeconds.isFinite, value.continuousSeconds >= 0,
                       value.settings.cupML > 0, value.settings.waterGoalML >= 0,
-                      value.settings.weeklyExerciseGoal >= 0, value.settings.deskReminderMinutes > 0 else {
+                      value.settings.deskReminderMinutes > 0 else {
                     throw CocoaError(.fileReadCorruptFile)
                 }
                 document = value
@@ -303,81 +268,25 @@ final class HealthStore: ObservableObject {
             value.days[key] = day
         }, at: now)
     }
-    @discardableResult func exercise(title: String, minutes: Int, at now: Date = Date()) -> Bool {
-        guard minutes > 0, minutes <= 1440 else { return false }
-        return update({ value in
-            let key = HealthCalendar.key(now)
-            var day = value.days[key] ?? HealthDay()
-            day.exercise.append(HealthExercise(at: now.timeIntervalSince1970,
-                title: title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "运动" : title, minutes: minutes))
-            value.days[key] = day
-        }, at: now)
-    }
-    @discardableResult
-    func scheduleExercise(id: String? = nil, title: String, startsAt: Date, endsAt: Date,
-                          at now: Date = Date()) -> Bool {
-        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let duration = endsAt.timeIntervalSince(startsAt)
-        guard !name.isEmpty, startsAt.timeIntervalSince1970.isFinite,
-              endsAt.timeIntervalSince1970.isFinite, duration >= 60, duration <= 86400 else { return false }
-        // Editing is a move, never an append of another copy.
-        if let id, !document.days.values.flatMap(\.exercise).contains(where: { $0.id == id }) { return false }
-        let record = HealthExercise(id: id ?? UUID().uuidString, at: startsAt.timeIntervalSince1970,
-            title: name, minutes: Int(duration / 60), endsAt: endsAt.timeIntervalSince1970)
-        return update({ value in
-            if let id {
-                for key in value.days.keys { value.days[key]?.exercise.removeAll { $0.id == id } }
-            }
-            let key = HealthCalendar.key(startsAt)
-            var day = value.days[key] ?? HealthDay()
-            day.exercise.append(record)
-            value.days[key] = day
-        }, at: now)
-    }
-    func pendingExercise(at now: Date = Date()) -> [HealthExercise] {
-        document.days.values.flatMap(\.exercise)
-            .filter { !$0.isCompleted(at: now) }
-            .sorted { $0.at == $1.at ? $0.id < $1.id : $0.at < $1.at }
-    }
     @discardableResult func removeWater(_ id: String, at now: Date = Date()) -> Bool {
         update({ value in
             for key in value.days.keys { value.days[key]?.water.removeAll { $0.id == id } }
         }, at: now)
     }
-    @discardableResult func removeExercise(_ id: String, at now: Date = Date()) -> Bool {
-        update({ value in
-            for key in value.days.keys { value.days[key]?.exercise.removeAll { $0.id == id } }
-        }, at: now)
-    }
     @discardableResult func settings(_ settings: HealthSettings) -> Bool {
         guard settings.cupML > 0, settings.cupML <= 5000, settings.waterGoalML >= 0,
-              settings.waterGoalML <= 10000, settings.weeklyExerciseGoal >= 0,
-              settings.weeklyExerciseGoal <= 50, settings.deskReminderMinutes > 0,
+              settings.waterGoalML <= 10000, settings.deskReminderMinutes > 0,
               settings.deskReminderMinutes <= 240 else { return false }
         return update { $0.settings = settings }
-    }
-    func weekExerciseCount(at now: Date = Date()) -> Int {
-        guard let week = Calendar.current.dateInterval(of: .weekOfYear, for: now) else { return 0 }
-        return document.days.values.flatMap(\.exercise).filter {
-            $0.isCompleted(at: now) && week.contains(Date(timeIntervalSince1970: $0.at))
-        }.count
     }
     func summary(at now: Date = Date()) -> String {
         let value = snapshot(at: now)
         let today = value.days[HealthCalendar.key(now)] ?? HealthDay()
-        let recentExercise = value.days.values.flatMap(\.exercise).filter {
-            $0.isCompleted(at: now) && $0.at >= now.addingTimeInterval(-7 * 86400).timeIntervalSince1970
-        }.sorted { $0.at < $1.at }.map {
-            "\($0.title) · \($0.timeRange(relativeTo: now)) · \($0.status(at: now))"
-        }.joined(separator: "；")
         let workBoundaries = HealthTimeline.events(in: value, on: now).filter {
             $0.title == "上班" || $0.title == "下班"
         }.map {
             let time = Date(timeIntervalSince1970: $0.at).formatted(.dateTime.hour().minute())
             return "\(time) \($0.title)"
-        }.joined(separator: "；")
-        let plans = pendingExercise(at: now).map {
-            "\($0.title) · \($0.timeRange(relativeTo: now)) · \($0.status(at: now))"
         }.joined(separator: "；")
         return """
         D板 · 次 Try 健康记录（\(HealthCalendar.key(now))）
@@ -385,12 +294,8 @@ final class HealthStore: ObservableObject {
         今天累计办公：\(HealthDuration.text(today.deskSeconds))；最长连续办公：\(HealthDuration.text(today.longestDeskSeconds))
         今天离座：\(today.breakCount(at: now)) 次；喝水：\(today.water.map(\.ml).reduce(0, +)) ml
         今天上下班：\(workBoundaries.isEmpty ? "暂无记录" : workBoundaries)
-        本周运动：\(weekExerciseCount(at: now)) 次
         杯子容量：\(value.settings.cupML) ml；每日喝水目标：\(value.settings.waterGoalML == 0 ? "未设置" : "\(value.settings.waterGoalML) ml")
-        最近七天已完成运动：\(recentExercise.isEmpty ? "暂无" : recentExercise)
-        未结束的运动安排：\(plans.isEmpty ? "暂无" : plans)
-        运动安排到结束时间仍保留就自动计为完成，属于按计划推定，并非实际运动传感器记录；不要把未结束的安排算成已完成。
-        请根据实际记录，帮我安排适合上班间隙的活动和运动；先了解我的目标、现有习惯、可用时间与活动限制。缺失记录保持未知，建议清晰、简短、容易执行。
+        请根据实际记录，给出简短、容易执行的喝水和办公休息建议。缺失记录保持未知。
         """
     }
 }

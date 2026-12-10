@@ -155,11 +155,6 @@ struct DemandPromptFields: View {
         VStack(alignment: .leading, spacing: 16) {
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 12) {
                 GridRow(alignment: .top) {
-                    label("代码入口")
-                    contextInput(text: $sections.codeEntry, title: "代码入口",
-                                 placeholder: "服务、流程的中文描述或工程路径")
-                }
-                GridRow(alignment: .top) {
                     label("可能有用的资料")
                     contextInput(text: $sections.materials, title: "可能有用的资料",
                                  placeholder: "资料名称、链接或路径（可选）")
@@ -179,7 +174,7 @@ struct DemandPromptFields: View {
                 GridRow(alignment: .top) {
                     optionalLabel("补充说明")
                     contextInput(text: $sections.supplement, title: "补充说明",
-                                 placeholder: "文档没写清，或本次需要额外交代的内容")
+                                 placeholder: "可填相关接口、类名、文件路径或其他说明")
                 }
             }
         }

@@ -38,14 +38,15 @@ struct GlobalShortcut: Codable, Equatable {
 
 final class ShortcutPreferences: ObservableObject {
     static let shared = ShortcutPreferences()
-    static let order = ["dboard", "quickopen", "tryquickopen", "awaylock", "clipboard", "webworkspace", "drawingnew", "logs"]
-    static let names = ["dboard": "D板首页", "quickopen": "快速打开需求 / 排查", "tryquickopen": "快速打开次 Try", "awaylock": "离座锁屏", "clipboard": "剪切板历史", "webworkspace": "快速打开页面",
+    static let order = ["dboard", "reqflow", "quickopen", "tryquickopen", "awaylock", "clipboard", "webworkspace", "drawingnew", "logs"]
+    static let names = ["dboard": "D板首页", "reqflow": "业务地图", "quickopen": "快速打开需求 / 排查", "tryquickopen": "快速打开次 Try", "awaylock": "离座锁屏", "clipboard": "剪切板历史", "webworkspace": "快速打开页面",
                         "drawingnew": "新建画布", "logs": "Audi 日志", "apprelease": "应用发布台",
                         "audihome": "Audi 首页"]
     static let defaultsBindings: [String: GlobalShortcut] = [
         "quickopen": GlobalShortcut(keyCode: UInt32(kVK_ANSI_P), modifiers: UInt32(cmdKey), keyLabel: "P"),
         "tryquickopen": GlobalShortcut(keyCode: UInt32(kVK_ANSI_0), modifiers: UInt32(cmdKey), keyLabel: "0"),
         "dboard": GlobalShortcut(keyCode: UInt32(kVK_ANSI_D), modifiers: UInt32(controlKey | shiftKey), keyLabel: "D"),
+        "reqflow": GlobalShortcut(keyCode: UInt32(kVK_ANSI_R), modifiers: UInt32(controlKey | shiftKey), keyLabel: "R"),
         "clipboard": GlobalShortcut(keyCode: UInt32(kVK_ANSI_V), modifiers: UInt32(optionKey), keyLabel: "V"),
         "webworkspace": GlobalShortcut(keyCode: UInt32(kVK_ANSI_A), modifiers: UInt32(controlKey), keyLabel: "A"),
         "awaylock": GlobalShortcut(keyCode: UInt32(kVK_ANSI_L), modifiers: UInt32(controlKey | optionKey), keyLabel: "L"),

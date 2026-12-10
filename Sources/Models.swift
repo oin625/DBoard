@@ -455,9 +455,11 @@ enum CacheParser {
                 guard let idRange = trimmed.range(of: #"^### [DP][0-9]{3,}(?=【|\s|$)"#, options: .regularExpression) else { continue }
                 let id = String(trimmed[idRange].dropFirst(4))
 
+                var titlePart = trimmed[idRange.upperBound...]
                 var project = ""
-                if let s = trimmed.range(of: "【"), let e = trimmed.range(of: "】") {
-                    project = String(trimmed[s.upperBound..<e.lowerBound])
+                if titlePart.hasPrefix("【"), let end = titlePart.firstIndex(of: "】") {
+                    project = String(titlePart[titlePart.index(after: titlePart.startIndex)..<end])
+                    titlePart = titlePart[titlePart.index(after: end)...]
                 }
 
                 var status: ItemStatus = .pending
@@ -477,19 +479,14 @@ enum CacheParser {
                 }
 
                 currentDItem = (id: id, project: project, status: status, deadline: deadline, branch: nil, startDate: startDate)
-                currentHeaderTitle = ""
-                // 从标题行提取需求名：【项目】后面的文字，去掉状态/日期标记
-                if let projEnd = trimmed.range(of: "】") {
-                    var after = String(trimmed[projEnd.upperBound...]).trimmingCharacters(in: .whitespaces)
-                    for status in [ItemStatus.pending, .inProgress, .completed, .suspended] {
-                        after = after.replacingOccurrences(of: status.rawValue, with: "")
-                    }
-                    after = after.replacingOccurrences(of: #"→?[📅🎯](?:[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}\.[0-9]{1,2})"#,
-                        with: "", options: .regularExpression)
-                    // 压缩多余空白
-                    after = after.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
-                    currentHeaderTitle = after
+                var name = String(titlePart)
+                for status in [ItemStatus.pending, .inProgress, .completed, .suspended] {
+                    name = name.replacingOccurrences(of: status.rawValue, with: "")
                 }
+                name = name.replacingOccurrences(of: #"→?[📅🎯](?:[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}\.[0-9]{1,2})"#,
+                    with: "", options: .regularExpression)
+                currentHeaderTitle = name.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+                    .trimmingCharacters(in: .whitespaces)
                 continue
             }
 

@@ -38,13 +38,16 @@ enum DemandArtifactsCLI {
     }
 }
 
-struct DemandArtifactsButton: View {
+struct DemandWorktreesSection: View {
     let item: DItem
     var cacheURL = URL(fileURLWithPath: CacheFile.path)
     var archiveRevision: String? = nil
     @EnvironmentObject private var vm: DBoardViewModel
     @State private var preparing = false
     @State private var migration: Migration?
+    @State private var summary: DemandWorktreeSummary?
+    @State private var showingWorktrees = false
+    @State private var refresh = 0
 
     private struct Migration: Decodable {
         let summary: String
@@ -54,20 +57,35 @@ struct DemandArtifactsButton: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-        HStack(spacing: 8) {
-            Button("打开过程文件", systemImage: "folder") { open() }
-                .demandButtonStyle(WorkspaceActionStyle()).dboardFont(size: 12)
-                .disabled(preparing)
-                .accessibilityIdentifier("artifacts-open-" + item.id)
-            if preparing { ProgressView().controlSize(.small) }
-            Spacer()
+            HStack(spacing: 8) {
+                Label("工作树", systemImage: "arrow.triangle.branch").dboardFont(size: 12, weight: .medium)
+                Text(summaryText).dboardFont(size: 11)
+                    .foregroundStyle(summary?.error == nil ? Color.secondary : .orange)
+                Spacer(minLength: 0)
+                Button("打开过程文件", systemImage: "folder") { open() }
+                    .controlSize(.small).fixedSize()
+                    .disabled(preparing)
+                    .accessibilityIdentifier("artifacts-open-" + item.id)
+                if preparing { ProgressView().controlSize(.small) }
+                Spacer(minLength: 0)
+                Button(item.status == .completed ? "清理工作树" : "查看／登记") { showingWorktrees = true }
+                    .controlSize(.small).fixedSize().accessibilityIdentifier("worktrees-open-" + item.id)
+            }
+            if let migration {
+                DisclosureGroup(migration.summary) {
+                    Text(migration.details).dboardFont(size: 12).textSelection(.enabled)
+                        .padding(.top, 4)
+                }.dboardFont(size: 11).foregroundStyle(.secondary)
+            }
         }
-        if let migration {
-            DisclosureGroup(migration.summary) {
-                Text(migration.details).dboardFont(size: 12).textSelection(.enabled)
-                    .padding(.top, 4)
-            }.dboardFont(size: 11).foregroundStyle(.secondary)
+        .task(id: item.id + String(refresh)) {
+            summary = await Task.detached(priority: .utility) {
+                do { return try DemandWorktreeCLI.run(cache: cacheURL, mode: "summary", id: item.id).summary }
+                catch { return DemandWorktreeSummary(error: error.localizedDescription) }
+            }.value
         }
+        .sheet(isPresented: $showingWorktrees, onDismiss: { refresh += 1 }) {
+            DemandWorktreesManager(item: item, cacheURL: cacheURL)
         }
         .task(id: cacheURL.path + item.id) {
             let url = cacheURL.deletingLastPathComponent().appendingPathComponent("dboard-artifacts")
@@ -79,6 +97,13 @@ struct DemandArtifactsButton: View {
                 return record.records.last
             }.value
         }
+    }
+
+    private var summaryText: String {
+        guard let summary else { return "读取中" }
+        if summary.error != nil { return "台账待核对" }
+        let registered = summary.registered ?? 0
+        return registered == 0 ? "尚未登记" : "登记 \(registered) 个 · 已清理 \(summary.removed ?? 0) 个"
     }
 
     private func open() {

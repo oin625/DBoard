@@ -1,8 +1,30 @@
 import SwiftUI
 import AppKit
 
-/// Built-in skins share layout and semantic colors; only the visual palette changes.
+enum DBoardVisualStyle {
+    case ambient, paper, studio
+}
+
+/// Skins share behavior and semantic status colors, with their own surface and typography language.
 struct DBoardTheme: Identifiable, Equatable, Hashable {
+    let visualStyle: DBoardVisualStyle
+
+    func surfaceRadius(_ proposed: CGFloat) -> CGFloat {
+        switch visualStyle {
+        case .ambient: return proposed
+        case .paper: return min(proposed, 3)
+        case .studio: return min(proposed, 5)
+        }
+    }
+
+    var buttonRadius: CGFloat { visualStyle == .ambient ? 8 : (visualStyle == .paper ? 3 : 4) }
+    var rowSpacing: CGFloat { visualStyle == .paper ? 12 : (visualStyle == .studio ? 6 : 10) }
+    var detailInset: CGFloat { visualStyle == .paper ? 28 : (visualStyle == .studio ? 18 : 24) }
+
+    func headingFont(size: CGFloat, weight: Font.Weight, fallback: DBoardFont) -> Font {
+        if visualStyle == .paper { return .custom("Songti SC", size: size + 1).weight(weight) }
+        return fallback.swiftUIFont(size, weight: weight)
+    }
     let id: String
     let name: String
     let icon: String
@@ -106,7 +128,31 @@ extension DBoardTheme {
         mesh: (0.19, 0.29), floatingCard: (0.68, 0.73),
         buttonAccent: adaptive("aurora-button", light: 0x087968, dark: 0x137F6A))
 
-    static let all: [DBoardTheme] = [.indigo, .sand, .graphite, .glass, .nova, .aurora]
+    static let paper = make(
+        id: "paper", name: "纸本", icon: "book.closed", summary: "纸面、宋体标题与页边批注",
+        background: adaptive("paper-background", light: 0xEAE5DA, dark: 0x25231F),
+        orbs: [.clear, .clear, .clear],
+        card: adaptive("paper-card", light: 0xFAF7EF, dark: 0x302D27),
+        accent: adaptive("paper-accent", light: 0x8A4938, dark: 0xE5AB94),
+        secondary: adaptive("paper-secondary", light: 0x78634B, dark: 0xC9B99A),
+        mesh: (0, 0), floatingCard: (1, 1),
+        buttonAccent: adaptive("paper-button", light: 0x8A4938, dark: 0x9C5742),
+        style: .paper,
+        rule: adaptive("paper-rule", light: 0xB7AA94, dark: 0x756C5D))
+
+    static let studio = make(
+        id: "studio", name: "精密", icon: "slider.horizontal.3", summary: "实体面板、紧凑行列与精确描边",
+        background: adaptive("studio-background", light: 0xE7E9ED, dark: 0x17191D),
+        orbs: [.clear, .clear, .clear],
+        card: adaptive("studio-card", light: 0xF7F8FA, dark: 0x23262C),
+        accent: adaptive("studio-accent", light: 0x315C86, dark: 0x9BC6ED),
+        secondary: adaptive("studio-secondary", light: 0x526576, dark: 0xB0C0CD),
+        mesh: (0, 0), floatingCard: (1, 1),
+        buttonAccent: adaptive("studio-button", light: 0x315C86, dark: 0x365F87),
+        style: .studio,
+        rule: adaptive("studio-rule", light: 0xAEB7C3, dark: 0x59616D))
+
+    static let all: [DBoardTheme] = [.paper, .studio, .indigo, .sand, .graphite, .glass, .nova, .aurora]
     static let defaultTheme = indigo
 
     static func resolve(savedID: String?) -> DBoardTheme {
@@ -121,8 +167,9 @@ extension DBoardTheme {
                              background: Color, orbs: [Color], card: Color, accent: Color,
                              secondary: Color, mesh: (Double, Double),
                              floatingCard: (Double, Double), glass: Bool = false,
-                             buttonAccent: Color? = nil) -> DBoardTheme {
-        DBoardTheme(id: id, name: name, icon: icon, summary: summary, background: background,
+                             buttonAccent: Color? = nil, style: DBoardVisualStyle = .ambient,
+                             rule: Color? = nil) -> DBoardTheme {
+        DBoardTheme(visualStyle: style, id: id, name: name, icon: icon, summary: summary, background: background,
             orbA: orbs[0], orbB: orbs[1], orbC: orbs[2], cardFill: card,
             cardFillOpacity: glass ? 0.30 : 1,
             accentPrimary: accent, accentSecondary: secondary, controlAccent: buttonAccent ?? accent,
@@ -131,7 +178,7 @@ extension DBoardTheme {
             textTertiary: Color(nsColor: .secondaryLabelColor),
             textMuted: Color(nsColor: .tertiaryLabelColor),
             chrome: Color(nsColor: .tertiaryLabelColor),
-            separator: Color(nsColor: .separatorColor),
+            separator: rule ?? Color(nsColor: .separatorColor),
             cardMaterial: glass, nativeBlur: glass,
             meshOpacityLight: mesh.0, meshOpacityDark: mesh.1,
             floatingCardOpacityLight: floatingCard.0, floatingCardOpacityDark: floatingCard.1,

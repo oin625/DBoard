@@ -30,7 +30,7 @@ enum WorkspaceDemandQueue {
     }
 
     static func recent(in items: [DItem], ids: [String], excluding waitingIDs: Set<String>) -> [DItem] {
-        let active = Dictionary(items.filter { $0.status != .completed && !waitingIDs.contains($0.id) }
+        let active = Dictionary(DemandMatrix.openItems(items).filter { !waitingIDs.contains($0.id) }
             .map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return ids.compactMap { active[$0] }
     }
@@ -59,9 +59,9 @@ struct WorkspaceOverview: View {
             .padding(.vertical, 6)
             .workspaceSurface()
             .padding(.horizontal, 20)
+            CockpitSection()
             OverviewDemandSection { open($0, section: .overview) }
             TodaySection(compactWhenEmpty: true)
-            CockpitSection()
             workspaceQueue
         }
         .padding(.top, 18).padding(.bottom, 20)
@@ -97,7 +97,7 @@ struct WorkspaceOverview: View {
             if !recent.isEmpty {
                 Divider()
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("最近打开").dboardFont(size: 15, weight: .semibold)
+                    Text("最近打开").dboardHeading(size: 15)
                     ForEach(recent.prefix(3), id: \.id) { item in
                         WorkspaceDemandRow(item: item, detail: item.demandStatusLabel) {
                             open(item, section: vm.recentDemandSection(for: item))
@@ -138,16 +138,17 @@ struct WorkspaceDemandRow: View {
     let item: DItem
     let detail: String
     var actionTitle: String? = nil
+    var selectionID: String? = nil
     let open: () -> Void
 
     var body: some View {
-        let selected = vm.selectedID == item.id
+        let selected = vm.selectedID == (selectionID ?? item.id)
         Button(action: open) {
             HStack(spacing: 8) {
                 Circle().fill(item.priority.color).frame(width: 5, height: 5).accessibilityHidden(true)
                 Text(item.id).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(item.displayTitle).dboardFont(size: 13, weight: .medium).lineLimit(2)
+                    Text(item.displayTitle).dboardHeading(size: 13, weight: .medium).lineLimit(2)
                     Text(detail).dboardFont(size: 11).foregroundStyle(theme.current.textPrimary.opacity(0.76)).lineLimit(2)
                 }
                 Spacer(minLength: 4)
@@ -157,13 +158,9 @@ struct WorkspaceDemandRow: View {
                 Image(systemName: "chevron.right").dboardFont(size: 10).foregroundStyle(.tertiary)
                     .accessibilityHidden(true)
             }
-            .padding(.horizontal, 10).padding(.vertical, 7)
-            .background {
-                if selected {
-                    RoundedRectangle(cornerRadius: 7).fill(theme.current.accentPrimary.opacity(0.14))
-                    RoundedRectangle(cornerRadius: 7).strokeBorder(theme.current.accentPrimary.opacity(0.56), lineWidth: 1)
-                }
-            }
+            .padding(.horizontal, theme.current.visualStyle == .paper ? 14 : 10)
+            .padding(.vertical, theme.current.visualStyle == .paper ? 11 : (theme.current.visualStyle == .studio ? 6 : 7))
+            .background { ThemeDemandRowBackground(palette: theme.current, selected: selected) }
             .contentShape(Rectangle())
         }
         .demandButtonStyle(.plain)
@@ -201,6 +198,7 @@ struct WorkspaceDemandDetail: View {
 
 struct WorkspaceDemandScroll: View {
     @EnvironmentObject private var vm: DBoardViewModel
+    @EnvironmentObject private var theme: ThemeManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let item: DItem
     let section: WorkspaceDemandSection
@@ -221,7 +219,9 @@ struct WorkspaceDemandScroll: View {
         case .waitingAcceptance: inline = ["workspace-detail-accept-"]
         default: inline = []
         }
-        return (["workspace-detail-action-"] + inline + ["workspace-detail-edit-"]).map { $0 + item.id }
+        let header = WorkspaceDemandAction.current(for: item) == nil ? [] : ["workspace-detail-action-"]
+        let pause = item.status == .inProgress || item.status == .suspended ? ["workspace-detail-pause-"] : []
+        return (header + inline + ["workspace-detail-edit-"] + pause).map { $0 + item.id }
     }
 
     var body: some View {
@@ -265,15 +265,21 @@ struct WorkspaceDemandScroll: View {
                 proxy.scrollTo(target, anchor: .top)
             }
         }
+        .background {
+            if theme.current.visualStyle != .ambient { theme.current.cardFill }
+        }
     }
 
     private func header(showWorkflow: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
                 Text(item.id).font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(.secondary)
-                Text(item.displayTitle).dboardFont(size: 15, weight: .semibold).lineLimit(2)
+                Text(item.displayTitle).dboardHeading(size: theme.current.visualStyle == .paper ? 18 : 15).lineLimit(2)
                     .help(item.displayTitle)
                 Spacer(minLength: 4)
+                StatusPill(status: item.status, onTap: {}, onSelect: {
+                    vm.cycleToStatus(item.id, target: $0, keepWorkspace: workspaceKeyboard)
+                }, detail: item.demandPhase?.rawValue, canComplete: vm.canRequestAcceptance(for: item))
                 if let detach {
                     Button(action: detach) { Image(systemName: "macwindow") }
                         .demandButtonStyle(.plain).help("独立打开").accessibilityLabel("独立打开")
@@ -284,27 +290,33 @@ struct WorkspaceDemandScroll: View {
                         .demandButtonStyle(.plain).help("关闭详情").accessibilityLabel("关闭详情")
                 }
             }
-            HStack(spacing: 8) {
-                StatusPill(status: item.status, onTap: {}, onSelect: {
-                    vm.cycleToStatus(item.id, target: $0, keepWorkspace: workspaceKeyboard)
-                }, detail: item.demandPhase?.rawValue, canComplete: vm.canRequestAcceptance(for: item))
-                if let deadline = item.deadlineLabel {
-                    Text(deadline).dboardFont(size: 11).monospacedDigit()
-                        .foregroundStyle(item.isUrgent ? Color.red : Color.secondary)
+            let action = WorkspaceDemandAction.current(for: item)
+            if item.deadlineLabel != nil || action != nil {
+                HStack(spacing: 8) {
+                    if let deadline = item.deadlineLabel {
+                        Text(deadline).dboardFont(size: 11).monospacedDigit()
+                            .foregroundStyle(item.isUrgent ? Color.red : Color.secondary)
+                    }
+                    Spacer(minLength: 4)
+                    if let action {
+                        Button(action: showWorkflow) {
+                            Label(action.title, systemImage: "arrow.down")
+                                .dboardFont(size: 12, weight: .medium)
+                        }
+                        .demandButtonStyle(WorkspaceActionStyle())
+                        .workspaceKeyboardControl("workspace-detail-action-" + item.id, enabled: workspaceKeyboard)
+                        .accessibilityIdentifier("workspace-detail-action-" + item.id)
+                    }
                 }
-                Spacer(minLength: 4)
-                Button {
-                    showWorkflow()
-                } label: {
-                    Label(WorkspaceDemandAction.current(for: item)?.title ?? "需求操作", systemImage: "arrow.down")
-                        .dboardFont(size: 12, weight: .medium)
-                }
-                .demandButtonStyle(WorkspaceActionStyle())
-                .workspaceKeyboardControl("workspace-detail-action-" + item.id, enabled: workspaceKeyboard)
-                .accessibilityIdentifier("workspace-detail-action-" + item.id)
             }
         }
-        .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 9)
+        .padding(.horizontal, theme.current.visualStyle == .paper ? 28 : 20)
+        .padding(.top, theme.current.visualStyle == .paper ? 20 : 14).padding(.bottom, 9)
+        .background {
+            if theme.current.visualStyle != .ambient {
+                theme.current.visualStyle == .studio ? theme.current.background : theme.current.cardFill
+            }
+        }
         .accessibilityIdentifier("workspace-detail-header-" + item.id)
     }
 }

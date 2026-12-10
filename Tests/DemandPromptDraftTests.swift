@@ -28,25 +28,30 @@ final class DemandPromptDraftTests: XCTestCase {
                 styleMask: [.titled, .resizable], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             let controller = NSHostingController(rootView: AnyView(
-                DemandPromptEditor(item: item, draftStore: vm.promptDraftStore, cancel: {}).environmentObject(vm)))
+                DemandPromptEditor(item: item, draftStore: vm.promptDraftStore, cancel: {})
+                    .environmentObject(vm).environmentObject(ThemeManager.shared).environmentObject(FontManager.shared)))
             window.contentViewController = controller
             window.orderBack(nil)
             defer { window.close() }
             settle(window)
-            let editor = try XCTUnwrap(findCodeEntryEditor(try XCTUnwrap(window.contentView)))
-            let updated = "ultra\ntesla\n查询和锁券流程  "
+            let content = try XCTUnwrap(window.contentView)
+            XCTAssertNil(findEditor("既有代码入口", in: content))
+            XCTAssertNil(findEditor("代码入口", in: content))
+            let editor = try XCTUnwrap(findEditor("可能有用的资料", in: content))
+            let updated = "接口文档\n验证记录  "
             editor.insertText(updated, replacementRange: NSRange(location: 0, length: (editor.string as NSString).length))
             settle(window)
-            XCTAssertEqual(DemandPromptDraftStore(url: file).drafts[item.id]?.sections.codeEntry, updated)
+            XCTAssertEqual(DemandPromptDraftStore(url: file).drafts[item.id]?.sections.materials, updated)
             controller.rootView = AnyView(Color.clear)
             settle(window)
             let relaunched = DBoardViewModel(loadCache: false, promptDraftStore: DemandPromptDraftStore(url: file))
             controller.rootView = AnyView(
-                DemandPromptEditor(item: item, draftStore: relaunched.promptDraftStore, cancel: {}).environmentObject(relaunched))
+                DemandPromptEditor(item: item, draftStore: relaunched.promptDraftStore, cancel: {})
+                    .environmentObject(relaunched).environmentObject(ThemeManager.shared).environmentObject(FontManager.shared))
             settle(window)
-            let reopened = try XCTUnwrap(findCodeEntryEditor(try XCTUnwrap(window.contentView)))
+            let reopened = try XCTUnwrap(findEditor("可能有用的资料", in: try XCTUnwrap(window.contentView)))
             XCTAssertEqual(reopened.string, updated)
-            XCTAssertEqual(relaunched.promptDraftStore.drafts[item.id]?.sections.materials, initial.materials)
+            XCTAssertEqual(relaunched.promptDraftStore.drafts[item.id]?.sections.codeEntry, initial.codeEntry)
             XCTAssertEqual(relaunched.promptDraftStore.drafts[item.id]?.sections.intent, initial.intent)
             XCTAssertEqual(item.prompt, initial.stored)
         }
@@ -59,9 +64,9 @@ final class DemandPromptDraftTests: XCTestCase {
     }
 
     @MainActor
-    private func findCodeEntryEditor(_ view: NSView) -> NSTextView? {
-        if let editor = view as? NSTextView, editor.accessibilityLabel() == "代码入口" { return editor }
-        for child in view.subviews { if let editor = findCodeEntryEditor(child) { return editor } }
+    private func findEditor(_ label: String, in view: NSView) -> NSTextView? {
+        if let editor = view as? NSTextView, editor.accessibilityLabel() == label { return editor }
+        for child in view.subviews { if let editor = findEditor(label, in: child) { return editor } }
         return nil
     }
 

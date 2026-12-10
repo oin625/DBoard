@@ -86,6 +86,30 @@ final class GlobalShortcutRecoveryTests: XCTestCase {
         XCTAssertEqual(registrations.last?.modifiers, replacement.modifiers)
     }
 
+    func testRequirementFlowShortcutPersistsAndChecksConflicts() throws {
+        let name = "DBoardReqFlowShortcut-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let preferences = ShortcutPreferences(defaults: defaults)
+        XCTAssertEqual(preferences.binding(for: "reqflow")?.title, "⌃⇧R")
+        XCTAssertTrue(ShortcutPreferences.order.contains("reqflow"))
+        let home = try XCTUnwrap(preferences.binding(for: "dboard"))
+        XCTAssertFalse(preferences.set(home, for: "reqflow"))
+        XCTAssertEqual(preferences.binding(for: "reqflow")?.title, "⌃⇧R")
+        let replacement = GlobalShortcut(keyCode: UInt32(kVK_ANSI_R),
+            modifiers: UInt32(controlKey | optionKey), keyLabel: "R")
+        XCTAssertTrue(preferences.set(replacement, for: "reqflow"))
+        let restored = ShortcutPreferences(defaults: defaults)
+        XCTAssertEqual(restored.binding(for: "reqflow"), replacement)
+        XCTAssertEqual(restored.binding(for: "dboard"), home)
+        XCTAssertFalse(restored.set(replacement, for: "webworkspace"))
+        XCTAssertTrue(restored.error?.contains("需求流") == true)
+        restored.setEnabled(false, for: "reqflow")
+        XCTAssertNil(ShortcutPreferences(defaults: defaults).binding(for: "reqflow"))
+        restored.setEnabled(true, for: "reqflow")
+        XCTAssertEqual(ShortcutPreferences(defaults: defaults).binding(for: "reqflow"), replacement)
+    }
+
     @MainActor private func settle() {
         RunLoop.main.run(until: Date().addingTimeInterval(0.35))
     }

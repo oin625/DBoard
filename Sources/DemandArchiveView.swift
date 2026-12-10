@@ -10,6 +10,7 @@ struct DemandArchiveSection: View {
     var embedded = false
     var collapsible = false
     var initialExpandedID: String? = nil
+    var openCompleted: ((CompletedDemandEntry) -> Void)? = nil
     @State private var sectionExpanded = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.demandFloatingCanvas) private var floatingCanvas
@@ -19,6 +20,8 @@ struct DemandArchiveSection: View {
     @State private var expanded: Set<String> = []
     @State private var selection: VersionSelection?
     @State private var restoring: ArchivedDemand?
+    @State private var openingDelivery: Set<String> = []
+    @State private var inlineDeliverySelection: String?
 
     private struct VersionSelection: Identifiable {
         let record: ArchivedDemand
@@ -68,6 +71,7 @@ struct DemandArchiveSection: View {
     }
 
     var body: some View {
+        let entries = completedEntries
         DemandArchiveStack(lazy: !embedded) {
             HStack {
                 if collapsible {
@@ -76,25 +80,23 @@ struct DemandArchiveSection: View {
                     } label: {
                         HStack(spacing: 8) {
                             Label("已完成", systemImage: "checkmark.circle").dboardFont(size: 15, weight: .semibold)
-                            Text("\(completedEntries.count)").dboardFont(size: 12).foregroundStyle(.secondary)
+                            Text("\(entries.count)").dboardFont(size: 12).foregroundStyle(.secondary)
                             Image(systemName: sectionExpanded ? "chevron.down" : "chevron.right")
                                 .dboardFont(size: 10).foregroundStyle(.secondary)
                         }.frame(maxWidth: .infinity, alignment: .leading).frame(minHeight: 28).contentShape(Rectangle())
                     }.demandButtonStyle(.plain)
-                        .accessibilityLabel("\(sectionExpanded ? "收起" : "展开")已完成，\(completedEntries.count)项")
+                        .accessibilityLabel("\(sectionExpanded ? "收起" : "展开")已完成，\(entries.count)项")
                         .accessibilityIdentifier("completed-section-toggle").demandKeyboardID("completed-section-toggle")
                 } else {
                     Label("已完成", systemImage: "checkmark.circle").dboardFont(size: 15, weight: .semibold)
-                    Text("\(completedEntries.count)").dboardFont(size: 12).foregroundStyle(.secondary)
+                    Text("\(entries.count)").dboardFont(size: 12).foregroundStyle(.secondary)
                 }
                 Spacer()
                 if store.loading { ProgressView().controlSize(.small) }
                 Button { store.refresh() } label: { Image(systemName: "arrow.clockwise") }
                     .disabled(store.loading)
-                if let node = DItemStore.archiveNodeID {
-                    Button("打开已完成文档") {
-                        if let url = URL(string: "https://alidocs.dingtalk.com/i/nodes/" + node) { NSWorkspace.shared.open(url) }
-                    }.dboardFont(size: 12)
+                if let entry = deliveryEntry(in: entries), !entry.item.isIncident, entry.item.reqFlow?.isValid == true {
+                    deliveryButton(for: entry)
                 }
             }
             if !embedded {
@@ -111,12 +113,23 @@ struct DemandArchiveSection: View {
                     .dboardFont(size: 11).foregroundStyle(.secondary)
             }
             if !collapsible || sectionExpanded {
-                if completedEntries.isEmpty {
+                if entries.isEmpty {
                     Text(store.loading ? "正在读取已完成需求…" : (query.isEmpty ? "暂无可读取的已完成需求" : "没有匹配的已完成需求"))
                         .dboardFont(size: 13).foregroundStyle(.secondary).padding(.vertical, 20)
                         .frame(maxWidth: .infinity)
                 } else {
-                    ForEach(completedEntries, id: \.selectionID) { entry in row(entry).id(entry.selectionID) }
+                    ForEach(entries, id: \.selectionID) { entry in
+                        Group {
+                            if let openCompleted {
+                                WorkspaceDemandRow(item: entry.item, detail: entry.item.demandStatusLabel,
+                                                   selectionID: entry.selectionID) { openCompleted(entry) }
+                                    .accessibilityIdentifier("workspace-completed-open-" + entry.item.id)
+                                    .workspaceKeyboardControl("workspace-completed-open-" + entry.item.id, enabled: true)
+                            } else {
+                                row(entry)
+                            }
+                        }.id(entry.selectionID)
+                    }
                 }
             }
         }
@@ -127,6 +140,9 @@ struct DemandArchiveSection: View {
             revealSelection()
         }
         .onChange(of: vm.selectedID) { _, _ in revealSelection() }
+        .onChange(of: openCompleted == nil) { _, inline in
+            if inline { revealSelection() }
+        }
         .onChange(of: collapsible) { _, canCollapse in
             if canCollapse { sectionExpanded = false }
         }
@@ -151,9 +167,41 @@ struct DemandArchiveSection: View {
         }
     }
 
+    private func deliveryEntry(in entries: [CompletedDemandEntry]) -> CompletedDemandEntry? {
+        guard openCompleted == nil, !collapsible || sectionExpanded else { return nil }
+        if entries.count == 1 { return entries.first }
+        return entries.first { entry in
+            guard entry.selectionID == (inlineDeliverySelection ?? vm.selectedID) else { return false }
+            return entry.archive == nil ? vm.expandedIDs.contains(entry.item.id) : expanded.contains(entry.selectionID)
+        }
+    }
+
+    private func deliveryButton(for entry: CompletedDemandEntry) -> some View {
+        let id = entry.selectionID
+        let item = entry.item
+        let controlID = "completed-delivery-" + item.id
+        return Button(openingDelivery.contains(id) ? "正在查找技术文档…" : "打开交付技术文档") {
+            openingDelivery.insert(id)
+            let workflow = vm.deliveryCoordinator.workflow
+            Task { @MainActor in
+                let result = await Task.detached(priority: .userInitiated) {
+                    Result { try workflow.submittedDocumentURL(for: item) }
+                }.value
+                openingDelivery.remove(id)
+                switch result {
+                case .success(let url): NSWorkspace.shared.open(url)
+                case .failure(let error): vm.flash(error.localizedDescription)
+                }
+            }
+        }.dboardFont(size: 12).demandButtonStyle(.bordered).disabled(openingDelivery.contains(id))
+            .accessibilityIdentifier(controlID).demandKeyboardID(controlID)
+    }
+
     private func revealSelection() {
         guard let id = initialExpandedID ?? vm.selectedID, let entry = completedEntries.first(where: { $0.selectionID == id }) else { return }
         sectionExpanded = true
+        guard openCompleted == nil else { return }
+        inlineDeliverySelection = id
         if entry.archive != nil { expanded.insert(id) }
         else { vm.expandedIDs.insert(entry.item.id) }
     }
@@ -169,6 +217,7 @@ struct DemandArchiveSection: View {
             store.records.first(where: { $0.item.id == item.id })?.id == snapshot.id ? item.id : snapshot.id
         } ?? item.id
         let toggle: () -> Void = {
+            if !isExpanded { inlineDeliverySelection = entry.selectionID }
             if record == nil { vm.toggleExpanded(item.id) }
             else if isExpanded { expanded.remove(entry.selectionID) }
             else { expanded.insert(entry.selectionID) }
@@ -273,8 +322,7 @@ struct DemandArchiveSection: View {
                 if !item.releaseChecklist.items.isEmpty || item.releaseChecklistReadError != nil {
                     DemandReleaseChecklistView(item: item, readOnly: true)
                 }
-                DemandWorktreesSection(item: item, cacheURL: cacheURL ?? URL(fileURLWithPath: CacheFile.path))
-                DemandArtifactsButton(item: item, cacheURL: cacheURL ?? URL(fileURLWithPath: CacheFile.path), archiveRevision: record?.id)
+                DemandWorktreesSection(item: item, cacheURL: cacheURL ?? URL(fileURLWithPath: CacheFile.path), archiveRevision: record?.id)
                 DemandProgressHistoryView(milestones: item.milestones, expanded: Binding(
                     get: { historyExpanded.contains(entry.selectionID) },
                     set: { if $0 { historyExpanded.insert(entry.selectionID) } else { historyExpanded.remove(entry.selectionID) } }))

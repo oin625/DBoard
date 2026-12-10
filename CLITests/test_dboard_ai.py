@@ -84,6 +84,7 @@ class FeedbackTests(unittest.TestCase):
         context = self.call("context", "D014")
         self.assertIn("完整验收记录", context["context"])
         self.assertIn("本机保留的完整材料", context["context"])
+        self.assertNotIn("## 开发接手与证据要求", context["context"])
         old_revision = module.revision(archived)
         self.assertEqual(context["item"]["revision"], old_revision)
         self.assertFalse(self.cache.exists())
@@ -170,7 +171,39 @@ class FeedbackTests(unittest.TestCase):
         self.assertIn("每完成一轮", result["feedback_instructions"])
         self.assertIn("--expect-revision", result["feedback_instructions"])
         self.assertNotIn("不许改动", json.dumps(result, ensure_ascii=False))
+        heading = "## 开发接手与证据要求"
+        self.assertEqual(result["context"].count(heading), 1)
+        self.assertLess(result["context"].index("拆出锁券"), result["context"].index(heading))
+        self.assertIn("结论写到证据能支持的范围", result["context"])
+        self.assertIn("只跑过单测，就把通过结论限定在已测用例", result["context"])
         self.assertEqual(self.cache.read_text(), self.before)
+
+    def test_execution_guidance_applies_only_to_active_development_handoffs(self):
+        heading = "## 开发接手与证据要求"
+        self.assertEqual(self.call("context", "D014")["context"].count(heading), 1)
+        self.assertEqual(self.call("context", "D0140")["context"].count(heading), 1)
+        for task in ("debug-page", "code-review", "technical-plan"):
+            with self.subTest(task=task):
+                self.assertNotIn(heading, self.call("context", "D014", "--task", task)["context"])
+        for content in (
+            self.before.replace("- **描述**：原始描述", "- **类型**：线上排查\n- **描述**：原始描述"),
+            self.before.replace("#进行中", "#已完成"),
+            self.before.replace("#进行中", "#挂起"),
+        ):
+            self.cache.write_text(content, encoding="utf-8")
+            self.assertNotIn(heading, self.call("context", "D014")["context"])
+
+    def test_feedback_writing_rules_are_loaded_for_development_and_incident(self):
+        for content in (self.before, self.before.replace(
+                "- **描述**：原始描述", "- **类型**：线上排查\n- **描述**：原始描述")):
+            with self.subTest(incident=content != self.before):
+                self.cache.write_text(content, encoding="utf-8")
+                result = self.call("context", "D014")
+                self.assertIn("按其中的「每轮反馈」做文字自检", result["context"])
+                self.assertIn("普通进度与测试记录", result["feedback_instructions"])
+                self.assertIn("正式交接与疑难排查结论", result["feedback_instructions"])
+                self.assertIn("只有相关性或时间先后时就照实写", result["feedback_instructions"])
+                self.assertEqual(self.cache.read_text(encoding="utf-8"), content)
 
     def test_context_reads_later_progress_and_actual_repository(self):
         first = self.call("context", "D014")
@@ -203,6 +236,7 @@ class FeedbackTests(unittest.TestCase):
         result = self.call("context", "D014", "--change", "C001")
         self.assertEqual(result["change_id"], "C001")
         self.assertIn("## 本次追加变更 C001", result["context"])
+        self.assertEqual(result["context"].count("## 开发接手与证据要求"), 1)
         self.assertEqual(result["context"].count("本次追加照片字段"), 1)
         self.assertIn("此前追加重试限制", result["context"])
         self.assertIn("feature/existing", result["context"])

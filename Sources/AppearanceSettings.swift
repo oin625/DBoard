@@ -93,31 +93,43 @@ private struct SkinMiniature: View {
     let scheme: ColorScheme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: palette.visualStyle == .paper ? 9 : 6) {
             HStack {
-                Text("D板").dboardFont(size: 10, weight: .semibold)
-                Spacer()
-                Circle().fill(palette.accentPrimary).frame(width: 5, height: 5)
+                Text("D板 · 工作台").font(palette.headingFont(size: 9, weight: .semibold, fallback: .system))
+                Spacer(minLength: 0)
+                Image(systemName: palette.icon).font(.system(size: 8)).foregroundStyle(palette.accentPrimary)
             }
-            VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 4) {
                 Text("D014").font(.system(size: 7, design: .monospaced)).foregroundStyle(.secondary)
-                Text("需求与排查").dboardFont(size: 9, weight: .medium)
-                RoundedRectangle(cornerRadius: 2).fill(palette.accentPrimary.opacity(0.5))
-                    .frame(width: 38, height: 3)
+                Text("锁券链路改造").font(palette.headingFont(size: 8, weight: .medium, fallback: .system))
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 6).padding(.vertical, 5)
+            .background { ThemeDemandRowBackground(palette: palette, selected: true) }
+            VStack(alignment: .leading, spacing: 5) {
+                Text("需求与排查").font(palette.headingFont(size: 9, weight: .semibold, fallback: .system))
+                Text("接口就绪，等待调用方联调。")
+                    .font(.system(size: 7)).foregroundStyle(.secondary).lineLimit(2)
+                Rectangle().fill(palette.separator.opacity(0.5)).frame(height: 0.5)
+                HStack(spacing: 3) {
+                    Image(systemName: "checkmark.circle").foregroundStyle(palette.accentPrimary)
+                    Text("记录进展")
+                }.font(.system(size: 7))
             }
             .padding(8).frame(maxWidth: .infinity, alignment: .leading)
-            .background { ThemeCardFill(palette: palette, opacity: palette.floatingCardOpacity(for: scheme)) }
-            .clipShape(RoundedRectangle(cornerRadius: 7))
+            .background { ThemeSurfaceBackground(palette: palette, radius: 7, opacity: palette.floatingCardOpacity(for: scheme)) }
             HStack {
-                Text(scheme == .dark ? "深色" : "浅色").dboardFont(size: 8).foregroundStyle(.secondary)
+                Text(scheme == .dark ? "深色" : "浅色").font(.system(size: 7)).foregroundStyle(.secondary)
                 Spacer()
-                RoundedRectangle(cornerRadius: 3).fill(palette.controlAccent).frame(width: 24, height: 10)
+                Text("继续联调").font(.system(size: 7, weight: .medium)).foregroundStyle(.white)
+                    .padding(.horizontal, 5).padding(.vertical, 3)
+                    .background(palette.controlAccent, in: RoundedRectangle(cornerRadius: palette.buttonRadius * 0.5))
             }
         }
         .foregroundStyle(.primary)
-        .padding(10).frame(maxWidth: .infinity)
+        .padding(10).frame(maxWidth: .infinity, minHeight: 155, alignment: .topLeading)
         .background { ThemeCanvasBackground(palette: palette) }
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .clipShape(RoundedRectangle(cornerRadius: palette.surfaceRadius(10)))
         .accessibilityHidden(true)
     }
 }

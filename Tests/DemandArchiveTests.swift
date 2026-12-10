@@ -187,6 +187,30 @@ final class DemandArchiveTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: cache, encoding: .utf8), stored)
     }
 
+    func testArchiveProjectionRoundTripWithDingTalkEscapingKeepsFullSnapshot() throws {
+        let block = [
+            "### D022【】高德金额接口升级V2 #已完成 📅2026-11-23→🎯2026-11-25 ✅2026-12-10",
+            "- **描述**：原始背景",
+            "- **进度**：",
+            "    - 12.4: [C001] 已恢复查询",
+            "        明细：",
+            "        本机保留详细进度"
+        ]
+        let journal = ArchiveJournal(url: directory.appendingPathComponent("journal.json"))
+        XCTAssertTrue(journal.save(.init(id: "D022", original: block, archived: block,
+            state: .removed, createdAt: Date())))
+        let projection = try DemandOverview.archiveBlock(block).joined(separator: "\n")
+        let dingTalk = projection.replacingOccurrences(of: "[C001]", with: #"\[C001\]"#)
+            .replacingOccurrences(of: "- **进度**：", with: "- **进度**： ")
+        let remote = try DemandArchive.parse(dingTalk)
+        XCTAssertEqual(remote.first?.item.displayTitle, "高德金额接口升级V2")
+        XCTAssertEqual(DemandArchive.merged(remote, journal: journal).map(\.block), [block])
+        let later = try DemandArchive.parse(dingTalk.replacingOccurrences(of: "✅2026-12-10", with: "✅2026-12-11"))
+        XCTAssertEqual(DemandArchive.merged(later, journal: journal).count, 2)
+        let different = try DemandArchive.parse(dingTalk.replacingOccurrences(of: "已恢复查询", with: "后续独立归档"))
+        XCTAssertEqual(DemandArchive.merged(different, journal: journal).count, 2)
+    }
+
     func testArchiveCacheAndJournalStayAvailableOfflineAndBadResponseIsRejected() throws {
         let old = try archive()
         let journalURL = directory.appendingPathComponent("journal.json")

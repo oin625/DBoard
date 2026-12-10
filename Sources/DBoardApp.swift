@@ -230,6 +230,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         var shortcutActions: [String: () -> Void] = [
             "clipboard": { UsageStats.hit("clipboard"); WorkspacePreferences.shared.remember("clipboard"); ClipboardBoardWindowController.shared.show() },
             "webworkspace": { WebWorkspaceQuickOpenWindowController.shared.toggle() },
+            "reqflow": { UsageStats.hit("bizmap"); WorkspacePreferences.shared.remember("bizmap"); BizMapBoardWindowController.shared.toggleWindow(requirements: false) },
             "logs": { UsageStats.hit("logs"); WorkspacePreferences.shared.remember("logs"); AppReleaseWindowController.shared.toggleLogs() },
         ].mapValues { [weak self] action in
             return { self?.closeMainPopover(restoreFocus: false); action() }
@@ -254,7 +255,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             NSLog("DBoard: debug trigger cmd=\(c)")
             switch c {
             case "optv": ClipboardBoardWindowController.shared.show()
-            case "ctrlr": BizMapBoardWindowController.shared.toggleWindow(requirements: true)
+            case "ctrlr": BizMapBoardWindowController.shared.toggleWindow(requirements: false)
             case "apprelease": AppReleaseWindowController.shared.show()
             case "githubtrending": Task { @MainActor in GitHubTrendingWindowController.shared.show() }
             case "panel": self?.detachPanel()

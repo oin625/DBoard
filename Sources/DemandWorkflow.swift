@@ -89,6 +89,16 @@ extension DItem {
         demandPhase.map { "\(status.label) · \($0.rawValue)" } ?? status.label
     }
 
+    var canConfirmManualIntegration: Bool {
+        guard !isIncident, status == .inProgress, let phase = demandPhase else { return false }
+        return [.developing, .developmentComplete, .testing, .changeReview].contains(phase)
+    }
+
+    var canConfirmCompletion: Bool {
+        status == .inProgress && workflowReadError == nil && executionReadError == nil &&
+            debugPageReadError == nil && changeReadError == nil
+    }
+
     var canAcceptDemand: Bool { isIncident || (status == .inProgress && demandPhase == .waitingAcceptance) }
 }
 
@@ -106,7 +116,7 @@ extension DItemStore {
         var workflow = item.workflow ?? DemandWorkflow(scopeHash: item.execution?.scopeHash ?? item.executionScope)
         switch action {
         case .confirmStarted:
-            guard phase == .changeReview else { return false }
+            guard item.canConfirmManualIntegration else { return false }
             workflow.humanPhase = .integrating
             workflow.manualIntegrationScope = item.executionScope
             workflow.manualAcceptanceCode = nil
@@ -152,10 +162,12 @@ struct DemandIntegrationControls: View {
             if item.workflowReadError != nil {
                 Label("联调记录无法读取", systemImage: "exclamationmark.circle").foregroundStyle(.orange)
             }
-            if item.status == .inProgress, item.demandPhase == .changeReview {
-                Text("追加变更使旧核验结论需要复查。可复制现状交给 AI 核对影响。若最新范围已开始联调，可在这里确认。")
+            if item.canConfirmManualIntegration {
+                Text(item.demandPhase == .changeReview
+                     ? "追加变更使旧核验结论需要复查。若当前范围已开始联调，可在这里确认。"
+                     : "确认进入人工联调后，可以记录问题或确认联调通过。")
                     .foregroundStyle(.secondary)
-                Button("同步为联调中") { update(.confirmStarted) }
+                Button(item.demandPhase == .changeReview ? "同步为联调中" : "开始人工联调") { update(.confirmStarted) }
                     .demandButtonStyle(DefaultButtonStyle())
                     .workspaceKeyboardControl("integration-confirm-started-" + item.id, enabled: workspaceKeyboard)
             }

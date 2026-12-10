@@ -56,7 +56,7 @@ enum DemandQuickOpenCatalog {
         let recency = Dictionary(recentIDs.enumerated().map { ($0.element, $0.offset) },
                                  uniquingKeysWith: min)
         return candidates.enumerated().filter { _, entry in
-            seen.insert(entry.id).inserted && scope.includes(entry.item)
+            seen.insert(entry.id).inserted && scope.includes(entry.item) && entry.item.status != .suspended
                 && (includesCompleted || entry.item.status != .completed)
         }.map { offset, entry in
             (entry: entry, offset: offset, recent: recency[entry.id] ?? Int.max, activity: latestActivity(entry.item))
@@ -545,7 +545,7 @@ final class DemandQuickOpenWindowController: NSObject, NSWindowDelegate {
         // Resolve the latest data again, so a removed task cannot be opened from an old search result.
         let current = vm.items.first { $0.id == entry.id }
             ?? vm.demandArchives.records.first { $0.item.id == entry.id }?.item
-        guard let current else {
+        guard let current, current.status != .suspended else {
             model.update(items: vm.items, archives: vm.demandArchives.records)
             return
         }

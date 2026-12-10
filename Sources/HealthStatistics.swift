@@ -68,10 +68,7 @@ struct HealthStatisticsDay: Identifiable {
     let longestDeskSeconds: Double?
     let deskSeries: Int
     let breakCount: Int
-    let exercises: [HealthExercise]
     let hasRecord: Bool
-
-    var exerciseMinutes: Int { exercises.reduce(0) { $0 + $1.minutes } }
 }
 
 struct HealthStatistics {
@@ -85,9 +82,6 @@ struct HealthStatistics {
             let key = HealthCalendar.key(date, calendar: period.calendar)
             let records = document.days[key] ?? HealthDay()
             let water = records.water.filter { $0.at <= period.reference.timeIntervalSince1970 }
-            let exercises = records.exercise.filter {
-                $0.at <= period.reference.timeIntervalSince1970 && $0.isCompleted(at: period.reference)
-            }
             let hasDesk = records.deskSeconds > 0 || records.longestDeskSeconds > 0
             if !hasDesk { deskSeries += 1 }
             let breaks = records.breaks.filter { $0.startedAt <= period.reference.timeIntervalSince1970 }
@@ -96,8 +90,8 @@ struct HealthStatistics {
                 waterML: water.isEmpty ? nil : water.reduce(0) { $0 + $1.ml },
                 deskSeconds: hasDesk ? records.deskSeconds : nil,
                 longestDeskSeconds: hasDesk ? records.longestDeskSeconds : nil, deskSeries: deskSeries,
-                breakCount: breakCount, exercises: exercises,
-                hasRecord: hasDesk || !water.isEmpty || !exercises.isEmpty || !breaks.isEmpty)
+                breakCount: breakCount,
+                hasRecord: hasDesk || !water.isEmpty || !breaks.isEmpty)
         }
     }
     var recordDayCount: Int { days.filter(\.hasRecord).count }
@@ -113,11 +107,5 @@ struct HealthStatistics {
     }
     var longestDeskSeconds: Double? { days.compactMap(\.longestDeskSeconds).max() }
     var breakCount: Int { days.reduce(0) { $0 + $1.breakCount } }
-    var exercises: [HealthExercise] { days.flatMap(\.exercises) }
-    var exerciseCount: Int { exercises.count }
-    var exerciseMinutes: Int { days.reduce(0) { $0 + $1.exerciseMinutes } }
-    var exerciseAverageMinutes: Double? {
-        exerciseCount == 0 ? nil : Double(exerciseMinutes) / Double(exerciseCount)
-    }
-    var inferredExerciseCount: Int { exercises.filter { $0.endsAt != nil }.count }
+
 }

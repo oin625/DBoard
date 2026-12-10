@@ -1,15 +1,14 @@
 import Foundation
 
 struct HealthTimelineEvent: Identifiable {
-    enum Category { case desk, water, exercise }
+    enum Category { case desk, water }
     var category: Category {
         switch action {
         case .none: return .desk
         case .undoWater: return .water
-        case .deleteExercise: return .exercise
         }
     }
-    enum Action { case none, undoWater(String), deleteExercise(String) }
+    enum Action { case none, undoWater(String) }
     let id: String
     let at: Double
     let icon: String
@@ -47,11 +46,6 @@ enum HealthTimeline {
         events += records.water.map {
             HealthTimelineEvent(id: $0.id, at: $0.at, icon: "drop.fill",
                 title: "喝完一杯水", detail: "\($0.ml) ml", action: .undoWater($0.id))
-        }
-        events += records.exercise.filter { $0.isCompleted(at: reference) }.map {
-            HealthTimelineEvent(id: $0.id, at: $0.at, icon: "figure.run",
-                title: $0.title, detail: "\($0.timeRange(relativeTo: reference)) · \($0.status(at: reference))",
-                action: .deleteExercise($0.id))
         }
         return events.sorted {
             if $0.at != $1.at { return $0.at > $1.at }

@@ -51,6 +51,35 @@ final class ExcalidrawTests: XCTestCase {
         XCTAssertTrue(try document.save(snapshot: snapshot, to: url, expectedDestinationData: before))
         XCTAssertFalse(document.isUntitled)
     }
+    func testSaveToSelectedDestinationPreservesOriginalAndProtectsExistingFiles() throws {
+        let source = try temporaryFile(fixture())
+        let originalData = try Data(contentsOf: source)
+        let destination = try temporaryFile(ExcalidrawDocument().original)
+        let destinationData = try Data(contentsOf: destination)
+        let document = try ExcalidrawDocument(url: source)
+        let snapshot = String(decoding: try json(fixture()), as: UTF8.self)
+        try document.recordRestoredSnapshot(snapshot)
+
+        XCTAssertThrowsError(try document.save(snapshot: snapshot, to: destination))
+        XCTAssertEqual(document.url, source.resolvingSymlinksInPath())
+        XCTAssertEqual(try Data(contentsOf: source), originalData)
+        XCTAssertEqual(try Data(contentsOf: destination), destinationData)
+        XCTAssertThrowsError(try document.save(snapshot: snapshot, to: URL(fileURLWithPath: "/tmp/invalid.svg")))
+        XCTAssertTrue(try document.save(snapshot: snapshot, to: destination, expectedDestinationData: destinationData),
+            "Saving an unchanged existing drawing to another directory must still create its copy")
+        XCTAssertEqual(document.url, destination.resolvingSymlinksInPath())
+        XCTAssertEqual(try Data(contentsOf: source), originalData)
+        XCTAssertFalse(try document.save(snapshot: snapshot))
+
+        var edited = fixture()
+        edited["source"] = "external editor"
+        let externalData = try json(edited)
+        try externalData.write(to: destination)
+        XCTAssertThrowsError(try document.save(snapshot: snapshot))
+        XCTAssertEqual(try Data(contentsOf: destination), externalData)
+        XCTAssertEqual(try Data(contentsOf: source), originalData)
+    }
+
     func testRejectsInvalidOrFutureSceneWithoutWriting() throws {
         for scene: [String: Any] in [
             ["type": "other", "version": 2, "elements": []],

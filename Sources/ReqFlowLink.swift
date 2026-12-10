@@ -202,7 +202,6 @@ extension BizMapViewModel {
     func focusRequirement(_ link: ReqFlowLink) -> Bool {
         guard let requirement = prdItems.first(where: { $0.id == link.id }),
               !requirement.no.isEmpty else { return false }
-        selected = nil
         perspective = .requirements
         query = requirement.no
         expandedPRD = [requirement.id]

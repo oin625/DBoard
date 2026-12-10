@@ -45,6 +45,42 @@ final class DemandDeliveryTests: XCTestCase {
         return cache
     }
 
+    func testCompletedDocumentUsesConfirmedReceiptOrOfficialDevelopmentDeliverable() throws {
+        try temporary { directory in
+            var completed = item()
+            completed.status = .completed
+            let store = DemandDeliveryStore(url: directory.appendingPathComponent("delivery.json"))
+            try store.save(DemandDeliveryReceipt(key: "other", itemID: completed.id, reqID: 99,
+                title: "其他需求", markdown: "", documentURL: documentURL + "-other", confirmed: true))
+            try store.save(DemandDeliveryReceipt(key: "pending", itemID: completed.id, reqID: 42,
+                title: "未提交", markdown: "", documentURL: documentURL + "-pending"))
+            var requested: [Int] = []
+            var developmentRows = [["deliverableContent": documentURL], ["deliverableContent": documentURL + "?from=prd"]]
+            var services = DemandDeliveryServices.live
+            services.listDeliverables = { id in
+                requested.append(id)
+                return try DevelopmentDeliverables.decode(JSONSerialization.data(withJSONObject: [
+                    "success": true, "data": ["1": [["deliverableContent": self.documentURL + "-solution"]],
+                                               "3": developmentRows]
+                ]))
+            }
+            let workflow = DemandDeliveryWorkflow(store: store, services: services)
+            XCTAssertEqual(try workflow.submittedDocumentURL(for: completed).absoluteString, documentURL)
+            XCTAssertEqual(requested, [42])
+
+            developmentRows.append(["deliverableContent": documentURL + "-second"])
+            XCTAssertThrowsError(try workflow.submittedDocumentURL(for: completed))
+            developmentRows.removeAll()
+            XCTAssertThrowsError(try workflow.submittedDocumentURL(for: completed))
+            XCTAssertEqual(requested, [42, 42, 42])
+
+            try store.save(DemandDeliveryReceipt(key: "confirmed", itemID: completed.id, reqID: 42,
+                title: "已提交", markdown: "", documentURL: documentURL, confirmed: true))
+            XCTAssertEqual(try workflow.submittedDocumentURL(for: completed).absoluteString, documentURL)
+            XCTAssertEqual(requested, [42, 42, 42])
+        }
+    }
+
     func testMissingPlanAutomaticallyCopiesInstructionWithoutRemoteCalls() throws {
         try temporary { directory in
             let cache = directory.appendingPathComponent("cache.md")

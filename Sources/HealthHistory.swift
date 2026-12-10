@@ -7,9 +7,6 @@ struct HealthHistoryDay: Identifiable {
     let records: HealthDay
     let events: [HealthTimelineEvent]
     var waterML: Int { records.water.reduce(0) { $0 + $1.ml } }
-    var completedExercise: [HealthExercise] { records.exercise.filter { $0.isCompleted(at: reference) } }
-    var pendingExercise: [HealthExercise] { records.exercise.filter { !$0.isCompleted(at: reference) } }
-    var exerciseMinutes: Int { completedExercise.reduce(0) { $0 + $1.minutes } }
     func events(for category: HealthTimelineEvent.Category) -> [HealthTimelineEvent] {
         events.filter { $0.category == category }
     }
@@ -55,8 +52,9 @@ enum HealthHistory {
         let key = HealthCalendar.key(date, calendar: calendar)
         let events = HealthTimeline.events(in: document, on: date, asOf: now, calendar: calendar)
             .sorted { $0.at == $1.at ? $0.id < $1.id : $0.at < $1.at }
-        guard document.days[key] != nil || !events.isEmpty else { return nil }
-        return HealthHistoryDay(id: key, date: date, reference: now, records: document.days[key] ?? HealthDay(), events: events)
+        let records = document.days[key] ?? HealthDay()
+        guard records != HealthDay() || !events.isEmpty else { return nil }
+        return HealthHistoryDay(id: key, date: date, reference: now, records: records, events: events)
     }
 }
 
@@ -64,7 +62,6 @@ struct HealthAllHistoryView: View {
     let value: HealthDocument
     let now: Date
     @ObservedObject var store: HealthStore
-    let editExercise: (HealthExercise) -> Void
     let back: () -> Void
     @EnvironmentObject private var theme: ThemeManager
 
@@ -81,7 +78,7 @@ struct HealthAllHistoryView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     ForEach(days) { day in
-                        HealthHistoryDayView(day: day, store: store, editExercise: editExercise, showsYear: true)
+                        HealthHistoryDayView(day: day, store: store, showsYear: true)
                     }
                     if days.isEmpty {
                         Text("暂无历史记录").dboardFont(size: 13).foregroundStyle(theme.current.textSecondary)
@@ -95,7 +92,6 @@ struct HealthAllHistoryView: View {
 struct HealthHistoryDayView: View {
     let day: HealthHistoryDay
     @ObservedObject var store: HealthStore
-    let editExercise: (HealthExercise) -> Void
     var showsYear = false
     var initiallyExpanded = false
     @State private var expanded = false
@@ -123,7 +119,6 @@ struct HealthHistoryDayView: View {
     @ViewBuilder private var overview: some View {
         Text("办公 " + HealthDuration.text(day.records.deskSeconds))
         Text("喝水 \(day.waterML) ml")
-        Text("运动 \(day.completedExercise.count) 次")
     }
 
     private var details: some View {
@@ -139,21 +134,7 @@ struct HealthHistoryDayView: View {
                 sectionHeader("喝水", summary: "\(day.records.water.count) 次 · \(day.waterML) ml")
                 ForEach(day.events(for: .water)) { event in logRow(event) }
             }.demandKeyboardID("health-history-water-" + day.id)
-            Divider()
-            VStack(alignment: .leading, spacing: 8) {
-                sectionHeader("运动", summary: exerciseSummary)
-                ForEach(day.records.exercise.sorted { $0.at < $1.at }) { item in
-                    exerciseRow(item)
-                }
-            }.demandKeyboardID("health-history-exercise-" + day.id)
         }.padding(.top, 14)
-    }
-
-    private var exerciseSummary: String {
-        var text = "\(day.completedExercise.count) 次"
-        if day.exerciseMinutes > 0 { text += " · " + HealthDuration.text(Double(day.exerciseMinutes * 60)) }
-        if !day.pendingExercise.isEmpty { text += " · 待完成 \(day.pendingExercise.count) 项" }
-        return text
     }
 
     private func sectionHeader(_ title: String, summary: String) -> some View {
@@ -183,21 +164,4 @@ struct HealthHistoryDayView: View {
         }.padding(.vertical, 5)
     }
 
-    private func exerciseRow(_ item: HealthExercise) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(item.title).dboardFont(size: 12, weight: .medium)
-                Text(item.timeRange(relativeTo: day.reference)).dboardFont(size: 11)
-                    .foregroundStyle(theme.current.textSecondary)
-                Text(item.status(at: day.reference)).dboardFont(size: 10)
-                    .foregroundStyle(item.isCompleted(at: day.reference) ? theme.current.textSecondary : theme.current.accentPrimary)
-            }.frame(maxWidth: .infinity, alignment: .leading)
-            if item.endsAt != nil {
-                Button("修改") { editExercise(item) }
-                    .demandButtonStyle(TryControlStyle()).demandKeyboardID("health-history-exercise-edit-" + item.id)
-            }
-            Button(item.isCompleted(at: day.reference) ? "删除" : "取消") { _ = store.removeExercise(item.id) }
-                .demandButtonStyle(TryControlStyle()).demandKeyboardID("health-history-exercise-delete-" + item.id)
-        }.padding(.vertical, 5)
-    }
 }

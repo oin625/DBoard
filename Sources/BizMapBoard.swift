@@ -63,6 +63,7 @@ struct BizPRDItem: Codable, Identifiable {
     let testTeam: [String]?
     let submitTime: String?
     let onlineTime: String?
+    let launchTime: String?     // 计划上线日期；onlineTime 是实际确认上线时间
     let tags: String?
     let flow: [BizFlowStep]?    // 状态流转记录
     let delivDocs: [BizDelivDoc]?    // 官方交付物链接(方案/设计/开发/测试)
@@ -120,7 +121,20 @@ enum ReqTab: String, CaseIterable {
 final class BizMapViewModel: ObservableObject {
     @Published var cache: BizMapCache?
     @Published var query: String = ""
-    @Published var selected: BizService?
+    @Published var mapQuery = ""
+    @Published var showsSearch = false
+    @Published var searchFocusRequest = 0
+
+    func openSearch() {
+        showsSearch = true
+        searchFocusRequest += 1
+    }
+
+    func closeSearch() {
+        if perspective == .services { mapQuery = "" }
+        else { query = "" }
+        showsSearch = false
+    }
     @Published var loadError: String?
     @Published var regenerating = false
     @Published var genError: String?   // 生成器失败不能静默: 老数据照常展示, 但 header 要亮警告
@@ -128,6 +142,13 @@ final class BizMapViewModel: ObservableObject {
     private var progressTimer: Timer?
     @Published var perspective: BizPerspective = .services   // 服务视角 / 需求视角
     @Published var reqTab: ReqTab = .notStarted                // 需求流当前分栏
+    @Published var workloadMember: String? = nil              // 车主组负责人筛选
+    var requirementWorkload: ReqFlowWorkload { ReqFlowWorkload(items: prdItems) }
+    var workloadMemberItems: [BizPRDItem] {
+        guard let name = workloadMember else { return [] }
+        let hits = Set(filteredPRD.map(\.id))
+        return requirementWorkload.members.first { $0.name == name }?.items.filter { hits.contains($0.id) } ?? []
+    }
     @Published var expandedPRD: Set<Int> = []                  // 需求行展开详情
     @Published var syncStatus: [String: String] = [:]          // name → "synced"/"unsynced"/"syncing"/"error"
     @Published var syncChanged: Set<String> = []               // 已同步但表内字段落后于 PRD 的需求
@@ -383,29 +404,6 @@ final class BizMapViewModel: ObservableObject {
         }
     }
 
-    /// 需求路由: 返回 (首查集合, 次查集合) —— 与 HTML 版 route() 同一套逻辑
-    var routeHits: (primary: Set<String>, secondary: Set<String>) {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !q.isEmpty, let c = cache else { return ([], []) }
-        var p = Set<String>(), s = Set<String>()
-        for r in c.routes where r.kw.lowercased().contains(q) {
-            p.insert(r.primary)
-            if !r.secondary.isEmpty { s.insert(r.secondary) }
-        }
-        for svc in c.services {
-            if svc.routing.contains(where: { $0.lowercased().contains(q) }) || svc.name.lowercased().contains(q) {
-                p.insert(svc.name)
-            } else if svc.desc.lowercased().contains(q) {
-                s.insert(svc.name)
-            }
-        }
-        s.subtract(p)
-        return (p, s)
-    }
-
-    var l2Count: Int { cache?.services.filter { $0.mapLevel == "L2" }.count ?? 0 }
-    /// 关联 D 单总数(含待开始) —— 与卡片 D× 角标同口径, 避免同屏两个数字两套含义
-    var dCount: Int { cache?.dItemsAll.count ?? 0 }
     var prdItems: [BizPRDItem] { cache?.prdItemsAll ?? [] }
 
     // MARK: PRD 快照新鲜度
@@ -480,10 +478,6 @@ final class BizMapViewModel: ObservableObject {
         return a.no > b.no
     }
 
-    func service(_ name: String) -> BizService? {
-        cache?.services.first { $0.name == name }
-    }
-
     /// 打开外部链接 (PRD 明细页 / 钉钉需求文档)
     @discardableResult
     func openURL(_ s: String) -> Bool {
@@ -499,14 +493,6 @@ final class BizMapViewModel: ObservableObject {
         if let dismiss { dismiss() }
         else { BizMapBoardWindowController.shared.hideForWorkspaceSwitch() }
         return true
-    }
-
-    /// 打开作战地图文档 (Obsidian 优先, 失败落默认编辑器)
-    func openDoc(_ svc: BizService) {
-        guard !svc.doc.isEmpty else { return }
-        let enc = svc.doc.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? svc.doc
-        if let url = URL(string: "obsidian://open?path=\(enc)"), NSWorkspace.shared.open(url) { return }
-        NSWorkspace.shared.open(URL(fileURLWithPath: svc.doc))
     }
 
     // MARK: - 登录态检测与 Cookie 更新
@@ -1326,23 +1312,7 @@ final class BizMapViewModel: ObservableObject {
     }
 }
 
-// MARK: - 梯队配色
-
-private func tierColor(_ tier: String) -> Color {
-    switch tier {
-    case "t1": return Color.red
-    case "t2": return Color.green
-    case "t3m": return Color.accentColor
-    case "t3s": return Color.accentColor
-    case "gw": return Color.accentColor
-    case "adm": return Color.orange
-    case "infra": return Color.secondary
-    default: return Color.secondary
-    }
-}
-
 private let hitPrimary = Color.orange
-private let hitSecondary = Color.accentColor
 // MARK: - 本地 Cookie 桥 (接收 Chrome 扩展投递的登录态, 绕开 App-Bound 加密)
 
 final class CookieBridgeServer {
@@ -1577,7 +1547,6 @@ struct BizMapBoardView: View {
     @EnvironmentObject var fm: FontManager
     var popoverMode: Bool = false
     var refreshOnAppear: Bool = true
-    var focusSearchOnAppear = true
     @FocusState private var searchFocused: Bool
     @State private var copiedHint: String? = nil
     @State private var restoresSearchFocus = false
@@ -1589,7 +1558,29 @@ struct BizMapBoardView: View {
 
     var body: some View {
         let detail = detailItem
-        boardContent
+        VStack(spacing: 0) {
+            if vm.showsSearch {
+                searchBar
+                    .padding(.top, 8)
+                    .background(theme.current.cardFill.opacity(theme.current.cardFillOpacity * 0.78))
+                    .task(id: vm.searchFocusRequest) {
+                        await Task.yield()
+                        if !Task.isCancelled && vm.expandedPRD.isEmpty {
+                            searchFocused = true
+                        }
+                    }
+            }
+            if vm.perspective == .services {
+                BizMapHomeView(query: $vm.mapQuery)
+                    .overlay(alignment: .topLeading) {
+                        if popoverMode {
+                            TearOffButton(key: "BizMapBoard").padding()
+                        }
+                    }
+            } else {
+                boardContent
+            }
+        }
             .blur(radius: detail == nil ? 0 : 2)
             .allowsHitTesting(detail == nil)
             .accessibilityHidden(detail != nil)
@@ -1613,9 +1604,16 @@ struct BizMapBoardView: View {
                     searchFocused = restoresSearchFocus
                 }
             }
+            .onChange(of: vm.perspective) { _, _ in
+                BizMapBoardWindowController.shared.updateTitle()
+            }
             .toolbar {
                 if !popoverMode {
                     ToolbarItemGroup(placement: .automatic) {
+                        Button(vm.perspective == .services ? "需求流" : "业务地图") {
+                            vm.perspective = vm.perspective == .services ? .requirements : .services
+                        }
+                        .disabled(detail != nil)
                         WorkspacePinButton(id: "bizmap").disabled(detail != nil)
                         DBoardSettingsButton().disabled(detail != nil)
                     }
@@ -1631,19 +1629,10 @@ struct BizMapBoardView: View {
 
     private var boardContent: some View {
         VStack(spacing: 0) {
-            // 顶部 chrome(字标+搜索)结成一条带底色的区: 文字不能裸贴在壁纸上
-            VStack(spacing: 0) {
-                header
-                searchBar
-            }
-            .background(theme.current.cardFill.opacity(theme.current.cardFillOpacity * 0.78))
-            Divider().opacity(0.4)
             if let err = vm.loadError {
                 errorState(err)
-            } else if vm.perspective == .requirements {
-                requirementList
             } else {
-                wall
+                requirementList
             }
             footer
         }
@@ -1663,7 +1652,7 @@ struct BizMapBoardView: View {
         .animation(DBoardUI.spring, value: copiedHint)
         .onAppear {
             guard refreshOnAppear else { return }
-            vm.load(); vm.checkSyncStatus(); searchFocused = focusSearchOnAppear
+            vm.load(); vm.checkSyncStatus()
             vm.probeAuth()
             for item in vm.myActive { vm.loadDeliverableStatus(reqId: item.id) }
         }
@@ -1674,7 +1663,6 @@ struct BizMapBoardView: View {
                 for item in vm.myActive { vm.loadDeliverableStatus(reqId: item.id) }
             }
             vm.expandedPRD.removeAll()
-            BizMapBoardWindowController.shared.updateTitle()
         }
         .overlay(alignment: .bottom) {
             if let toast = vm.deliverableToast {
@@ -1689,17 +1677,13 @@ struct BizMapBoardView: View {
         }
     }
 
-    // MARK: Header —— 叠卡式视角切换: 当前字标在前, 待切的缩小压暗垫在右斜下方, 点影子换前台
-
-    private var header: some View {
-        HStack(alignment: .top, spacing: 18) {
-            perspectiveStack
-            Spacer()
+    private var refreshControls: some View {
+        HStack(spacing: 10) {
             prdFreshness
             if let g = vm.cache?.generated {
                 Text("生成 " + g).font(fm.font(10)).foregroundStyle(theme.current.textMuted)
             }
-            if let ge = vm.genError {
+            if vm.genError != nil {
                 Button(action: {
                     if vm.authExpired { vm.cookieInput = ""; vm.cookieError = nil; vm.showCookieSheet = true }
                 }) {
@@ -1713,6 +1697,8 @@ struct BizMapBoardView: View {
                 else { Image(systemName: "arrow.clockwise").dboardFont(size: 11) }
             }
             .buttonStyle(DBoardPlainButtonStyle()).foregroundStyle(theme.current.textSecondary)
+            .accessibilityLabel("刷新需求流快照")
+            .help("刷新需求流快照")
             .disabled(vm.regenerating)
             if let prog = vm.refreshProgress {
                 HStack(spacing: 4) {
@@ -1728,8 +1714,6 @@ struct BizMapBoardView: View {
                 TearOffButton(key: "BizMapBoard")
             }
         }
-        .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 12)
-        .tearOffHandle("BizMapBoard", enabled: popoverMode)
     }
 
     /// PRD 快照新鲜度指示器: 旧了就亮橙/红, 点一下拿到刷新指令(粘给 AI 即可)
@@ -1765,364 +1749,30 @@ struct BizMapBoardView: View {
         }
     }
 
-    /// 叠卡容器: 两张字标同栈, 谁 active 谁在前台原位, 另一张缩到影子位
-    private var perspectiveStack: some View {
-        Picker("视角", selection: $vm.perspective) {
-            Text("业务地图").tag(BizPerspective.services)
-            Text("需求流").tag(BizPerspective.requirements)
-        }
-        .pickerStyle(.segmented)
-        .frame(width: 210)
-    }
-
     // MARK: Search / 路由
 
     private var searchBar: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let isMap = vm.perspective == .services
+        let query = isMap ? $vm.mapQuery : $vm.query
+        return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").dboardFont(size: 11).foregroundStyle(theme.current.textMuted)
-                TextField(vm.perspective == .requirements
-                          ? "筛选需求：名称 / 编号 / 工程 / 开发 / 状态 …"
-                          : "输入需求关键词做路由：验券 / 领券 / 企微群聊 / 售后退款 / 会员卡 / 下单 …", text: $vm.query)
+                TextField(isMap ? "搜索渠道、业务或能力" : "筛选需求：名称 / 编号 / 工程 / 开发 / 状态 …", text: query)
                     .textFieldStyle(.plain).font(fm.font(12.5))
                     .focused($searchFocused)
-                if !vm.query.isEmpty {
-                    Button(action: { vm.query = "" }) { Image(systemName: "xmark.circle.fill").dboardFont(size: 11) }
-                        .buttonStyle(DBoardPlainButtonStyle()).foregroundStyle(theme.current.textMuted)
+                Button(action: vm.closeSearch) {
+                    Image(systemName: "xmark").dboardFont(size: 11)
                 }
+                .buttonStyle(DBoardPlainButtonStyle())
+                .foregroundStyle(theme.current.textMuted)
+                .accessibilityLabel("关闭搜索")
             }
             .padding(.horizontal, 10).padding(.vertical, 7)
             .background(RoundedRectangle(cornerRadius: 9).fill(theme.current.cardFill.opacity(theme.current.cardFillOpacity)))
             .overlay(RoundedRectangle(cornerRadius: 9).stroke(searchFocused ? theme.current.accentPrimary.opacity(0.6) : theme.current.separator, lineWidth: 1))
 
-            routeHint
         }
         .padding(.horizontal, 14).padding(.bottom, 8)
-    }
-
-    @ViewBuilder private var routeHint: some View {
-        let hits = vm.routeHits
-        if vm.perspective == .services, !vm.query.trimmingCharacters(in: .whitespaces).isEmpty {
-            if hits.primary.isEmpty && hits.secondary.isEmpty {
-                Text("无命中 —— 换个关键词，或该记入路由表（告诉 AI 补）")
-                    .font(fm.font(11)).foregroundStyle(theme.current.textMuted)
-            } else {
-                HStack(spacing: 4) {
-                    Text("路由 →").font(fm.font(11)).foregroundStyle(theme.current.textMuted)
-                    Text("首查 " + hits.primary.sorted().joined(separator: "、"))
-                        .font(fm.font(11).weight(.semibold)).foregroundStyle(hitPrimary)
-                    if !hits.secondary.isEmpty {
-                        Text("次查 " + hits.secondary.sorted().joined(separator: "、"))
-                            .font(fm.font(11)).foregroundStyle(hitSecondary)
-                    }
-                }
-            }
-        }
-    }
-
-    // MARK: 卡片墙
-
-    private var wall: some View {
-        ScrollView {
-            let hits = vm.routeHits
-            let searching = !vm.query.trimmingCharacters(in: .whitespaces).isEmpty
-            LazyVStack(alignment: .leading, spacing: 14, pinnedViews: []) {
-                ForEach(vm.cache?.groups ?? [], id: \.key) { g in
-                    let list = (vm.cache?.services ?? []).filter { $0.tier == g.key }
-                    if !list.isEmpty {
-                        VStack(alignment: .leading, spacing: 7) {
-                            HStack(spacing: 5) {
-                                Text(g.label).font(fm.font(11.5).weight(.semibold)).foregroundStyle(theme.current.textSecondary)
-                                Text("\(list.count)").font(fm.font(9.5))
-                                    .padding(.horizontal, 5).padding(.vertical, 1)
-                                    .background(Capsule().fill(theme.current.separator.opacity(0.5)))
-                                    .foregroundStyle(theme.current.textMuted)
-                            }
-                            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
-                                ForEach(list) { svc in
-                                    card(svc, hits: hits, searching: searching)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            .padding(.horizontal, 14).padding(.vertical, 10)
-        }
-    }
-
-    private func card(_ svc: BizService, hits: (primary: Set<String>, secondary: Set<String>), searching: Bool) -> some View {
-        let isP = hits.primary.contains(svc.name)
-        let isS = hits.secondary.contains(svc.name)
-        let dimmed = searching && !isP && !isS
-        let isSelected = vm.selected?.name == svc.name
-
-        return VStack(alignment: .leading, spacing: 10) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.16)) { vm.selected = isSelected ? nil : svc }
-            } label: {
-            VStack(alignment: .leading, spacing: 10) {
-            // 第一层: 标题
-            HStack(alignment: .top, spacing: 0) {
-                Text(svc.name).font(fm.font(14).weight(.semibold))
-                    .foregroundStyle(theme.current.textPrimary).lineLimit(1)
-                Spacer(minLength: 6)
-                Image(systemName: isSelected ? "chevron.down" : "chevron.right")
-                    .dboardFont(size: 12).foregroundStyle(.secondary)
-                if let g = vm.cache?.generated {
-                    Text(g.suffix(11)).font(.system(size: 8.5, design: .monospaced))
-                        .foregroundStyle(theme.current.textMuted)
-                }
-            }
-            // 第二层: 标签行
-            HStack(spacing: 6) {
-                Text(svc.tier.uppercased()).font(fm.font(9.5).weight(.medium))
-                    .padding(.horizontal, 7).padding(.vertical, 3)
-                    .background(Capsule().fill(tierColor(svc.tier).opacity(0.12)))
-                    .foregroundStyle(tierColor(svc.tier))
-                badge(svc.mapLevel, active: svc.mapLevel == "L2")
-                if svc.st == "semi" { badge("半退役", tint: Color(hex: "#D97706")) }
-                if svc.st == "dead" { badge("停维", tint: theme.current.textMuted) }
-                Text("\(svc.c)c").font(fm.font(9.5)).foregroundStyle(theme.current.textMuted)
-                Spacer(minLength: 0)
-                if !svc.dItems.isEmpty {
-                    Text("D×\(svc.dItems.count)").font(fm.font(9).weight(.bold))
-                        .padding(.horizontal, 5).padding(.vertical, 2)
-                        .background(Capsule().fill(hitPrimary.opacity(0.12))).foregroundStyle(hitPrimary)
-                }
-                if !svc.prds.isEmpty {
-                    Text("P×\(svc.prds.count)").font(fm.font(9).weight(.bold))
-                        .padding(.horizontal, 5).padding(.vertical, 2)
-                        .background(Capsule().fill(prdBlue.opacity(0.12))).foregroundStyle(prdBlue)
-                }
-            }
-            // 第三层: 描述
-            Text(svc.desc).font(fm.font(10.5)).foregroundStyle(theme.current.textSecondary)
-                .lineLimit(2).frame(maxWidth: .infinity, alignment: .topLeading)
-            // 第四层: 近期变化（如有）
-            if let recent = svc.recent, !recent.isEmpty {
-                HStack(spacing: 4) {
-                    Image(systemName: "sparkles").dboardFont(size: 9)
-                    Text(recent).font(fm.font(9.5)).lineLimit(isSelected ? 3 : 1)
-                }
-                .foregroundStyle(Color.accentColor)
-            }
-            }
-            .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading).contentShape(Rectangle())
-            }
-            .buttonStyle(DBoardPlainButtonStyle()).accessibilityLabel((isSelected ? "收起服务 " : "展开服务 ") + svc.name)
-            // 展开详情
-            if isSelected {
-                Divider().opacity(0.4).padding(.vertical, 4)
-                inlineDetail(svc)
-            }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12).fill(theme.current.cardFill.opacity(theme.current.cardFillOpacity)))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(
-            isP ? hitPrimary : (isS ? hitSecondary : (isSelected ? theme.current.accentPrimary.opacity(0.7) : theme.current.separator.opacity(0.5))),
-            lineWidth: isP || isS || isSelected ? 1.5 : 0.5))
-        .overlay(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 2).fill(tierColor(svc.tier))
-                .frame(width: 4).padding(.vertical, 10)
-        }
-        .opacity(dimmed ? 0.3 : 1)
-        .contentShape(Rectangle())
-
-    }
-
-    private func badge(_ text: String, active: Bool = false, tint: Color? = nil) -> some View {
-        let color = tint ?? (active ? theme.current.accentPrimary : theme.current.textMuted)
-        return Text(text).font(fm.font(8.5).weight(.semibold))
-            .padding(.horizontal, 4).padding(.vertical, 1)
-            .background(RoundedRectangle(cornerRadius: 4).fill(color.opacity(0.12)))
-            .overlay(RoundedRectangle(cornerRadius: 4).stroke(color.opacity(0.4), lineWidth: 0.5))
-            .foregroundStyle(color)
-    }
-
-    // MARK: 详情面板
-
-    @ViewBuilder private func inlineDetail(_ svc: BizService) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("\(svc.pkg) · \(svc.c) commits/6mo").font(fm.font(10)).foregroundStyle(theme.current.textMuted)
-            if let recent = svc.recent, !recent.isEmpty {
-                if let nf = svc.newFacades, nf > 0 {
-                    Text("新增 \(nf) 个 Facade").font(fm.font(10))
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Capsule().fill(Color.orange.opacity(0.12)))
-                        .foregroundStyle(Color.orange)
-                }
-            }
-            if !svc.routing.isEmpty {
-                section("路由关键词") { chipFlow(svc.routing, clickable: false) }
-            }
-            if !svc.related.isEmpty {
-                section("关联服务") { chipFlow(svc.related, clickable: true) }
-            }
-            if !svc.dItems.isEmpty {
-                section("D 单 (\(svc.dItems.count))") {
-                    ForEach(svc.dItems) { d in
-                        HStack(spacing: 4) {
-                            Text(d.id).font(fm.font(9.5).weight(.bold)).foregroundStyle(hitPrimary)
-                            Text(d.title).font(fm.font(9.5)).foregroundStyle(theme.current.textSecondary).lineLimit(1)
-                        }
-                    }
-                }
-            }
-            if !svc.prds.isEmpty {
-                section("PRD (\(svc.prds.count))") {
-                    ForEach(svc.prds) { p in
-                        HStack(spacing: 4) {
-                            Text(p.no).font(fm.font(9).weight(.bold)).foregroundStyle(prdBlue)
-                            Text(p.status).font(fm.font(9)).foregroundStyle(theme.current.textMuted)
-                            Text(p.name).font(fm.font(9.5)).foregroundStyle(theme.current.textSecondary).lineLimit(1)
-                        }
-                    }
-                }
-            }
-            Button(action: { vm.openDoc(svc) }) {
-                HStack(spacing: 3) {
-                    Image(systemName: "doc.text").dboardFont(size: 9)
-                    Text(svc.mapLevel == "L2" ? "作战地图" : "服务总览").font(fm.font(10).weight(.medium))
-                }
-                .padding(.horizontal, 8).padding(.vertical, 4)
-                .background(Capsule().fill(prdBlue.opacity(0.08)))
-                .foregroundStyle(prdBlue)
-            }.buttonStyle(DBoardPlainButtonStyle())
-        }
-    }
-
-    private func detailPane(_ svc: BizService) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 6) {
-                    Text(svc.name).font(fm.font(16).weight(.bold)).foregroundStyle(theme.current.textPrimary)
-                    badge(svc.mapLevel, active: svc.mapLevel == "L2")
-                    Spacer()
-                    Button(action: { vm.selected = nil }) { Image(systemName: "xmark").dboardFont(size: 10) }
-                        .buttonStyle(DBoardPlainButtonStyle()).foregroundStyle(theme.current.textMuted)
-                }
-                Text("\(svc.pkg) · \(svc.c) commits/6mo").font(fm.font(10)).foregroundStyle(theme.current.textMuted)
-                if !svc.branch.isEmpty {
-                    Text("基线 \(svc.branch)\(svc.div.isEmpty ? "" : "（\(svc.div)）")")
-                        .font(fm.font(10)).foregroundStyle(theme.current.textMuted)
-                }
-                section("定位") {
-                    Text(svc.desc).font(fm.font(11)).foregroundStyle(theme.current.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if let recent = svc.recent, !recent.isEmpty {
-                    section("近期变化") {
-                        HStack(spacing: 4) {
-                            Image(systemName: "sparkles").dboardFont(size: 10)
-                                .foregroundStyle(Color.accentColor)
-                            Text(recent).font(fm.font(11)).foregroundStyle(theme.current.textSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        if let nf = svc.newFacades, nf > 0 {
-                            Text("新增 \(nf) 个 Facade").font(fm.font(10))
-                                .padding(.horizontal, 6).padding(.vertical, 2)
-                                .background(Capsule().fill(Color.orange.opacity(0.12)))
-                                .foregroundStyle(Color.orange)
-                        }
-                    }
-                }
-                if !svc.routing.isEmpty {
-                    section("需求路由关键词") { chipFlow(svc.routing, clickable: false) }
-                }
-                if !svc.related.isEmpty {
-                    section("强关联服务") { chipFlow(svc.related, clickable: true) }
-                }
-                if !svc.dItems.isEmpty {
-                    section("关联 D 单") {
-                        VStack(alignment: .leading, spacing: 5) {
-                            ForEach(svc.dItems) { d in
-                                VStack(alignment: .leading, spacing: 1) {
-                                    HStack(spacing: 4) {
-                                        Text(d.id).font(fm.font(10).weight(.bold)).foregroundStyle(hitPrimary)
-                                        Text("#\(d.status)").font(fm.font(9)).foregroundStyle(theme.current.textMuted)
-                                    }
-                                    Text(d.title).font(fm.font(10.5)).foregroundStyle(theme.current.textSecondary)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                                .padding(6)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(RoundedRectangle(cornerRadius: 6).fill(theme.current.separator.opacity(0.3)))
-                            }
-                        }
-                    }
-                }
-                if !svc.prds.isEmpty {
-                    section("关联 PRD 需求 (\(svc.prds.count))") {
-                        VStack(alignment: .leading, spacing: 5) {
-                            ForEach(svc.prds) { p in
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack(spacing: 4) {
-                                        Text(p.no).font(fm.font(9).weight(.bold)).foregroundStyle(prdBlue)
-                                        if let pri = p.pri {
-                                            Text(pri).font(fm.font(8.5).weight(.bold))
-                                                .foregroundStyle(pri == "P0" ? Color.red : theme.current.textMuted)
-                                        }
-                                        Text(p.status).font(fm.font(9))
-                                            .foregroundStyle(p.code == "SJWC" ? hitPrimary : theme.current.textMuted)
-                                        if p.scopes.contains("mine") {
-                                            Text("我参与").font(fm.font(8.5))
-                                                .padding(.horizontal, 4).padding(.vertical, 1)
-                                                .background(Capsule().fill(prdBlue.opacity(0.14)))
-                                                .foregroundStyle(prdBlue)
-                                        }
-                                        Spacer(minLength: 0)
-                                    }
-                                    Text(p.name).font(fm.font(10.5)).foregroundStyle(theme.current.textSecondary)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                    HStack(spacing: 8) {
-                                        if let dev = p.dev, !dev.isEmpty {
-                                            Text("开发 \(dev)").font(fm.font(9)).foregroundStyle(theme.current.textMuted)
-                                        }
-                                        Button("PRD明细") { vm.openURL(p.url) }
-                                            .buttonStyle(DBoardPlainButtonStyle()).font(fm.font(9).weight(.medium)).foregroundStyle(prdBlue)
-                                        if let doc = p.docs.first {
-                                            Button("需求文档") { vm.openURL(doc) }
-                                                .buttonStyle(DBoardPlainButtonStyle()).font(fm.font(9).weight(.medium)).foregroundStyle(prdBlue)
-                                        }
-                                    }
-                                }
-                                .padding(6)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(RoundedRectangle(cornerRadius: 6).fill(prdBlue.opacity(0.06)))
-                            }
-                        }
-                    }
-                }
-                Button(action: { vm.openDoc(svc) }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "doc.text").dboardFont(size: 10)
-                        Text(svc.mapLevel == "L2" ? "打开作战地图" : "打开服务总览").font(fm.font(11).weight(.medium))
-                    }
-                    .padding(.horizontal, 10).padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 7).fill(theme.current.accentPrimary.opacity(0.14)))
-                    .foregroundStyle(theme.current.accentPrimary)
-                }
-                .buttonStyle(DBoardPlainButtonStyle())
-            }
-            .padding(12)
-        }
-    }
-
-    private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(fm.font(9.5).weight(.semibold)).foregroundStyle(theme.current.textMuted)
-            content()
-        }
-    }
-
-    /// 简易 chip 流式布局 (够用即可, 不引入 Layout 协议复杂度)
-    private func chipFlow(_ items: [String], clickable: Bool) -> some View {
-        FlowChips(items: items, clickable: clickable) { name in
-            if clickable, let target = vm.service(name) { vm.selected = target }
-        }
-        .environmentObject(theme).dboardFont(size: 13).environmentObject(fm)
     }
 
     // MARK: 需求流 —— 首屏英雄区(我的) + 组内分栏, 告别全量平铺
@@ -2140,6 +1790,21 @@ struct BizMapBoardView: View {
                         Text("对 AI 说「刷新PRD」拉取并标注").font(fm.font(10.5)).foregroundStyle(theme.current.textMuted.opacity(0.7))
                     }
                     .frame(maxWidth: .infinity).padding(.top, vm.authExpired ? 24 : 60)
+                }
+                if !vm.prdItems.isEmpty {
+                    ReqFlowWorkloadView(workload: vm.requirementWorkload, generated: vm.cache?.prdGenerated,
+                                        selectedMember: $vm.workloadMember)
+                }
+                if let member = vm.workloadMember {
+                    let items = vm.workloadMemberItems
+                    sectionLabel("\(member) · 关联的需求", items.count, tint: prdBlue)
+                    if items.isEmpty {
+                        Text("没有匹配的需求").font(fm.font(11)).foregroundStyle(theme.current.textMuted)
+                    } else {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 340), spacing: 12)], spacing: 12) {
+                            ForEach(items) { prdRow($0) }
+                        }
+                    }
                 } else if !vm.query.trimmingCharacters(in: .whitespaces).isEmpty {
                     // 搜索时直出全量命中, 不受分栏限制
                     let hits = vm.filteredPRD
@@ -2150,7 +1815,7 @@ struct BizMapBoardView: View {
                         sectionLabel("搜索结果", hits.count, tint: prdBlue)
                         ForEach(hits) { prdRow($0) }
                     }
-                } else {
+                } else if !vm.prdItems.isEmpty {
                     // 英雄区: 我正在参与的
                     HStack(spacing: 8) {
                         sectionLabel("我的进行中", vm.myActive.count, tint: prdBlue)
@@ -2878,13 +2543,15 @@ struct BizMapBoardView: View {
     }
 
     private var footer: some View {
-        HStack {
-            Text(vm.perspective == .requirements ? "工程信息来源：开发交付声明 · 缺失留空" : "服务文档目录 · 业务职责与路由仅供参考")
+        HStack(spacing: 8) {
+            Text("工程信息来源：开发交付声明 · 缺失留空")
                 .font(fm.font(9)).foregroundStyle(theme.current.textMuted)
-            Spacer()
+            Spacer(minLength: 8)
+            refreshControls
         }
         .padding(.horizontal, 14).padding(.vertical, 6)
         .background(theme.current.chrome.opacity(0.15))
+        .tearOffHandle("BizMapBoard", enabled: popoverMode)
     }
 }
 
@@ -2911,34 +2578,6 @@ private struct FlowChipsLinks: View {
             }
         }
     }
-}
-
-private struct FlowChips: View {
-    @EnvironmentObject var theme: ThemeManager
-    @EnvironmentObject var fm: FontManager
-    let items: [String]
-    let clickable: Bool
-    let onTap: (String) -> Void
-
-    var body: some View {
-        // 固定宽度详情栏内用简单换行网格即可
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 56), spacing: 4, alignment: .leading)], alignment: .leading, spacing: 4) {
-            ForEach(items, id: \.self) { it in
-                if clickable {
-                    Button { onTap(it) } label: { chip(it) }.buttonStyle(DBoardPlainButtonStyle())
-                } else { chip(it) }
-            }
-        }
-    }
-    private func chip(_ text: String) -> some View {
-        Text(text).font(fm.font(11)).lineLimit(1)
-            .padding(.horizontal, 8).frame(minHeight: 28)
-            .background(Capsule().fill(theme.current.separator.opacity(0.35)))
-            .overlay(Capsule().stroke(theme.current.separator, lineWidth: 0.5))
-            .foregroundStyle(clickable ? theme.current.accentPrimary : theme.current.textSecondary)
-            .contentShape(Rectangle())
-    }
-
 }
 
 // MARK: - 窗口控制器 (popover + 撕出, 与 SkillsBoard 同一套模式)
@@ -2970,7 +2609,7 @@ final class BizMapBoardWindowController {
         }
         let screenH = (button.window?.screen ?? NSScreen.main)?.visibleFrame.height ?? 900
         let popH = min(max(screenH * 0.72, 420), 860)
-        let popW: CGFloat = 680    // 卡片墙(2列) + 详情面板 262
+        let popW: CGFloat = 680
 
         let pop = NSPopover()
         pop.behavior = .transient
@@ -2993,14 +2632,10 @@ final class BizMapBoardWindowController {
             DispatchQueue.main.async { self.closePopover() }
         }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
-            guard let self, e.keyCode == 53, let popover = self.popover, popover.isShown,
+            guard let self, let popover = self.popover, popover.isShown,
                   let window = popover.contentViewController?.view.window,
                   e.window === window, window.attachedSheet == nil else { return e }
-            if !self.vm.expandedPRD.isEmpty { self.vm.expandedPRD.removeAll() }
-            else if self.vm.selected != nil { self.vm.selected = nil }
-            else if !self.vm.query.isEmpty { self.vm.query = "" }
-            else { self.closePopover() }
-            return nil
+            return self.handleSearchKey(e) { self.closePopover() }
         }
         popCloseObserver = NotificationCenter.default.addObserver(forName: NSPopover.didCloseNotification, object: pop, queue: .main) { [weak self] _ in
             self?.teardownMonitors()
@@ -3048,7 +2683,7 @@ final class BizMapBoardWindowController {
         }
     }
 
-    /// 居中浮窗开关 (⌃E 热键入口): 显示中则收起, 否则弹出并定位到需求视角
+    /// 前台显示目标视角时收起窗口，否则弹出窗口并切到目标视角。
     func toggleWindow(requirements: Bool) {
         let target: BizPerspective = requirements ? .requirements : .services
         if let w = window, w.isVisible, vm.perspective == target, w.isKeyWindow {
@@ -3077,7 +2712,7 @@ final class BizMapBoardWindowController {
             vm.load()
             return
         }
-        let view = BizMapBoardView(focusSearchOnAppear: false)
+        let view = BizMapBoardView()
             .environmentObject(vm)
             .environmentObject(ThemeManager.shared)
             .dboardFont(size: 13).environmentObject(FontManager.shared)
@@ -3103,13 +2738,23 @@ final class BizMapBoardWindowController {
         windowKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, let window = self.window, window.isVisible, event.window === window,
                   window.isKeyWindow, window.attachedSheet == nil else { return event }
-            guard event.keyCode == 53 else { return event }
-            if !self.vm.expandedPRD.isEmpty { self.vm.expandedPRD.removeAll() }
-            else if self.vm.selected != nil { self.vm.selected = nil }
-            else if !self.vm.query.isEmpty { self.vm.query = "" }
-            else { window.orderOut(nil) }
+            return self.handleSearchKey(event) { window.orderOut(nil) }
+        }
+    }
+
+    private func handleSearchKey(_ event: NSEvent, close: () -> Void) -> NSEvent? {
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "f",
+           vm.expandedPRD.isEmpty {
+            vm.openSearch()
             return nil
         }
+        guard modifiers.isEmpty, event.keyCode == 53 else { return event }
+        if !vm.expandedPRD.isEmpty { vm.expandedPRD.removeAll() }
+        else if vm.showsSearch { vm.closeSearch() }
+        else if vm.perspective == .requirements, !vm.query.isEmpty { vm.query = "" }
+        else { close() }
+        return nil
     }
 }
 

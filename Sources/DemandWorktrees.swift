@@ -61,40 +61,6 @@ enum DemandWorktreeCLI {
     }
 }
 
-struct DemandWorktreesSection: View {
-    let item: DItem
-    var cacheURL = URL(fileURLWithPath: CacheFile.path)
-    @State private var summary: DemandWorktreeSummary?
-    @State private var showing = false
-    @State private var refresh = 0
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Label("工作树", systemImage: "arrow.triangle.branch").dboardFont(size: 12, weight: .medium)
-            Text(summaryText).dboardFont(size: 11).foregroundStyle(summary?.error == nil ? Color.secondary : .orange)
-            Spacer()
-            Button(item.status == .completed ? "清理工作树" : "查看／登记") { showing = true }
-                .controlSize(.small).accessibilityIdentifier("worktrees-open-" + item.id)
-        }
-        .task(id: item.id + String(refresh)) {
-            summary = await Task.detached(priority: .utility) {
-                do { return try DemandWorktreeCLI.run(cache: cacheURL, mode: "summary", id: item.id).summary }
-                catch { return DemandWorktreeSummary(error: error.localizedDescription) }
-            }.value
-        }
-        .sheet(isPresented: $showing, onDismiss: { refresh += 1 }) {
-            DemandWorktreesManager(item: item, cacheURL: cacheURL)
-        }
-    }
-
-    private var summaryText: String {
-        guard let summary else { return "读取中" }
-        if summary.error != nil { return "台账待核对" }
-        let registered = summary.registered ?? 0
-        return registered == 0 ? "尚未登记" : "登记 \(registered) 个 · 已清理 \(summary.removed ?? 0) 个"
-    }
-}
-
 struct DemandWorktreesManager: View {
     @Environment(\.dismiss) private var dismiss
     let item: DItem

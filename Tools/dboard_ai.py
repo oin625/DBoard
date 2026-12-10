@@ -1038,6 +1038,16 @@ def full_task_context(block, item, cache, change_id=None, task="continue"):
     prompt = assemble_prompt(raw.get("提示词", ""))
     if prompt:
         text.append(prompt)
+    if continue_to_debug and cache.name != "dboard-archive-cache.md":
+        text.extend([
+            "## 开发接手与证据要求",
+            "读完原咒言、最新进度和追加变更后，用自己的话复述：这次要改变什么业务行为、哪些已有行为必须保留、做到什么算完成。"
+            "沿真实调用入口核对受影响的调用方、数据来源和已有实现，优先复用现有逻辑。涉及旧数据、重试或状态流转时，把相关场景纳入验收。",
+            "结论写到证据能支持的范围。对会影响实现或交付的判断，区分已确认的事实、当前推断和待验证事项，并说明依据。"
+            "没搜到调用方，先说明查了哪些范围；只跑过单测，就把通过结论限定在已测用例。证据不足时，指出缺哪项证据、它会改变什么决定，优先做最小的验证。"
+            "能独立推进的部分继续做。只有关键业务口径、权限或验收条件仍无法确认时，再带着选项和影响请用户决定。",
+            "交付时，逐项给出验收条件、实际验证的入口和结果，以及仍待联调或人工确认的事项。按实际证据记录 D 板进度，分别说明实现、测试和联调各到了哪一步。",
+        ])
     text.extend(["## 当前现状", "读取时间：" + datetime.datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %z"),
                  "需求：" + item["id"] + "「" + item["title"] + "」", "个人状态：" + item["status"]])
     checklist = item["release_checklist"]
@@ -1155,7 +1165,8 @@ def full_task_context(block, item, cache, change_id=None, task="continue"):
     text.extend(["## D板任务与执行反馈", "D板是用户的个人工作看板。本次仅处理 " + item["id"] + "。",
                  "本机 CLI：" + cli, "本机需求数据：" + str(cache),
                  "读取当前版本：" + item["revision"],
-                 "请遵循返回的 feedback_instructions：每条修改记录先用 --summary 写一句话概括，再按需用 --details 写本地明细；反馈前 show 取得最新版本。"])
+                 "请遵循返回的 feedback_instructions。保存进度、测试记录、交接或排查结论前，按其中的「每轮反馈」做文字自检。"
+                 "每条修改记录先用 --summary 写一句话概括，再按需用 --details 写本地明细；反馈前 show 取得最新版本。"])
     if version:
         text.append("仅将本轮实际改动和验证结果写回 " + item["id"] + "，不要把历史成果记作本轮完成，也不要修改已归档的 " + version["parentID"] + "。")
     if task == "code-review":

@@ -183,6 +183,47 @@ final class DemandDebuggingTests: XCTestCase {
         }
     }
 
+    func testManualIntegrationCanStartFromDevelopmentCompleteWithoutAnAIDebugPage() throws {
+        try fixture { file in
+            func item() throws -> DItem { try DItemStore.currentItem(id: "D014", at: file) }
+            try report(file, stage: "development-complete")
+            let before = try item()
+            XCTAssertNil(before.execution?.debugPage)
+            XCTAssertFalse(before.canAcceptDemand)
+            XCTAssertFalse(DItemStore.updateIntegration(id: before.id, action: .pass, at: file))
+            XCTAssertTrue(DItemStore.updateIntegration(id: before.id, action: .confirmStarted, at: file))
+            let integrating = try item()
+            XCTAssertEqual(integrating.demandPhase, .integrating)
+            XCTAssertEqual(integrating.execution, before.execution)
+            XCTAssertFalse(integrating.canAcceptDemand)
+            XCTAssertTrue(DItemStore.updateIntegration(id: before.id, action: .pass, at: file))
+            let accepted = try item()
+            XCTAssertEqual(accepted.demandPhase, .waitingAcceptance)
+            XCTAssertEqual(accepted.execution, before.execution)
+            XCTAssertTrue(accepted.canAcceptDemand)
+            XCTAssertFalse(DItemStore.updateIntegration(id: before.id, action: .confirmStarted, at: file))
+        }
+    }
+
+    func testManualIntegrationEntryDoesNotRequireAIStagesAndRejectsInactiveDemand() throws {
+        for stage in ["developing", "debug-testing"] {
+            try fixture { file in
+                try report(file, stage: "development-complete")
+                try report(file, stage: stage)
+                let before = try DItemStore.currentItem(id: "D014", at: file)
+                XCTAssertTrue(DItemStore.updateIntegration(id: before.id, action: .confirmStarted, at: file), stage)
+                XCTAssertEqual(try DItemStore.currentItem(id: before.id, at: file).execution, before.execution)
+                for status in [ItemStatus.suspended, .completed] {
+                    XCTAssertTrue(FileMutator.setStatus(id: before.id, newStatusRaw: status.rawValue, at: file))
+                    let unchanged = try Data(contentsOf: file)
+                    XCTAssertFalse(DItemStore.updateIntegration(id: before.id, action: .confirmStarted, at: file))
+                    XCTAssertFalse(DItemStore.updateIntegration(id: before.id, action: .pass, at: file))
+                    XCTAssertEqual(try Data(contentsOf: file), unchanged)
+                }
+            }
+        }
+    }
+
     func testChangeClassificationRestoresOnlyApplicablePhasesAndPreservesPage() throws {
         try fixture { file in
             let id = "D014"

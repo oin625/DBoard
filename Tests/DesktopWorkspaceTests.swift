@@ -61,8 +61,8 @@ final class DesktopWorkspaceTests: XCTestCase {
         try XCTUnwrap(control("workspace-demand-open-D101")).activate()
         settle()
         XCTAssertEqual(vm.selectedID, "D101")
-        XCTAssertNotNil(control("workspace-detail-action-D101"))
-        XCTAssertNil(control("workspace-detail-action-D102"))
+        XCTAssertNil(control("workspace-detail-action-D101"))
+        XCTAssertNotNil(control("workspace-detail-edit-D101"))
         XCTAssertNil(control("demand-list-toggle-D101"))
         XCTAssertNil(vm.demandEditor)
         XCTAssertTrue(vm.expandedIDs.isEmpty)
@@ -71,7 +71,8 @@ final class DesktopWorkspaceTests: XCTestCase {
         settle()
         XCTAssertEqual(vm.selectedID, "D102")
         XCTAssertNil(control("workspace-detail-action-D101"))
-        XCTAssertNotNil(control("workspace-detail-action-D102"))
+        XCTAssertNil(control("workspace-detail-action-D102"))
+        XCTAssertNotNil(control("workspace-detail-edit-D102"))
         XCTAssertNil(control("demand-list-toggle-D102"))
 
         vm.items[0].workflow = DemandWorkflow(scopeHash: String(repeating: "0", count: 64))
@@ -158,7 +159,8 @@ final class DesktopWorkspaceTests: XCTestCase {
         vm.paletteRun()
         settle()
         XCTAssertEqual(vm.selectedID, "D139")
-        XCTAssertNotNil(control("workspace-detail-action-D139"))
+        XCTAssertNil(control("workspace-detail-action-D139"))
+        XCTAssertNotNil(control("workspace-detail-edit-D139"))
         let offset = try XCTUnwrap(vm.workspaceOffsets[.demands])
         XCTAssertGreaterThan(offset, 500)
 
@@ -200,6 +202,70 @@ final class DesktopWorkspaceTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         XCTAssertTrue(DemandWindowKeyboardNavigation.focusControl(identifier: "integration-confirm-started-D101",
                                                                   in: window, workspaceOnly: true))
+    }
+
+    @MainActor
+    func testNativeSidebarTogglePreservesWorkspace() throws {
+        UserDefaults.standard.register(defaults: ["reply.enabled": false])
+        _ = NSApplication.shared
+        let vm = DBoardViewModel(loadCache: false, archiveStore: DemandArchiveStore(allowsRemote: false))
+        vm.items = (101...140).map { item("D\($0)") }
+        vm.workspacePage = .demands
+        vm.selectWorkspaceDemand("D101")
+        let host = NSHostingController(rootView: DBoardRootView()
+            .environment(\.demandFloatingCanvas, true)
+            .buttonStyle(DemandKeyboardPrimitiveButtonStyle(base: DefaultButtonStyle()))
+            .environmentObject(vm).environmentObject(ThemeManager.shared).environmentObject(FontManager.shared))
+        let window = NSWindow(contentRect: NSRect(x: -10000, y: 0, width: 1260, height: 740),
+                              styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentViewController = host
+        window.orderBack(nil)
+        defer { window.close() }
+        func settle() {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            host.view.layoutSubtreeIfNeeded()
+        }
+        settle()
+        func nativeViews(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(nativeViews) }
+        func rowLayout() throws -> String {
+            let row = try XCTUnwrap(nativeViews(host.view).compactMap { $0 as? DemandKeyboardActionView }.first {
+                ["workspace-demand-open-D101", "demand-list-toggle-D101"].contains($0.keyboardIdentifier)
+            })
+            return row.keyboardIdentifier + NSStringFromRect(row.convert(row.bounds, to: host.view))
+        }
+        let toggle = try XCTUnwrap(window.toolbar?.items.first { $0.itemIdentifier.rawValue.contains("toggleSidebar") })
+        for width in [1260.0, 1100.0] {
+            window.setContentSize(NSSize(width: width, height: 740))
+            settle()
+            for _ in 0..<4 {
+                let before = try rowLayout()
+                let probe = SidebarRunLoopProbe()
+                let timer = Timer(timeInterval: 0.005, repeats: true) { _ in
+                    MainActor.assumeIsolated { probe.tick() }
+                }
+                RunLoop.main.add(timer, forMode: .common)
+                let button = try XCTUnwrap(toggle.view.flatMap { nativeViews($0).compactMap { $0 as? DemandKeyboardActionView }.first })
+                button.activate()
+                settle()
+                timer.invalidate()
+                print("SIDEBAR_TOGGLE", width, "longestPause", Int(probe.longestPause * 1000))
+                XCTAssertNotEqual(try rowLayout(), before, "Activate the actual toolbar sidebar button, not a demand row")
+                XCTAssertEqual(vm.selectedID, "D101")
+                XCTAssertEqual(vm.workspacePage, .demands)
+            }
+        }
+    }
+
+    @MainActor
+    private final class SidebarRunLoopProbe {
+        private var lastTick = Date()
+        private(set) var longestPause: TimeInterval = 0
+        func tick() {
+            let now = Date()
+            longestPause = max(longestPause, now.timeIntervalSince(lastTick))
+            lastTick = now
+        }
     }
 
     private func item(_ id: String, priority: ItemPriority = .p1) -> DItem {

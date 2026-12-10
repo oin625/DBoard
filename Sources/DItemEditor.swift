@@ -769,19 +769,21 @@ extension DBoardViewModel {
         showFeedback(fresh.reqFlow.map { "正在核对 \($0.no) 的正式验收状态…" } ?? "正在核对联调记录和代码版本…")
         DispatchQueue.global(qos: .userInitiated).async {
             let result = Result {
-                if !retryingArchive, !DemandCodeReviews.checked(fresh).canAcceptDemand {
-                    throw DemandDeliveryError.message("请先完成联调，并进入「待验收」后确认验收")
+                let checked = DemandCodeReviews.checked(fresh)
+                if !retryingArchive, !checked.canConfirmCompletion {
+                    throw DemandDeliveryError.message("需求状态或记录无法确认，请刷新后重试")
                 }
                 if let link = fresh.reqFlow { try DemandCompletionGate.verifyAcceptance(link) }
+                return checked
             }
             DispatchQueue.main.async {
                 self.archivingIDs.remove(fresh.id)
                 do {
-                    try result.get()
+                    let checked = try result.get()
                     guard DItemStore.blockText(id: fresh.id) == original else {
                         self.flash("核验期间需求已变化，请重新确认后完成"); return
                     }
-                    self.completeValidatedItem(fresh, original: original, keepWorkspace: keepWorkspace)
+                    self.completeValidatedItem(checked, original: original, keepWorkspace: keepWorkspace)
                 } catch { self.flash(error.localizedDescription) }
             }
         }
@@ -808,7 +810,7 @@ extension DBoardViewModel {
         } else {
             a.informativeText = existing?.state == .uploaded
                 ? "归档已确认写入，本次只重试本地移除，不会再次追加。"
-                : (item.reqFlow == nil ? "请确认联调与验收已结束。\n" : "已核实关联正式需求验收完成。\n") + "完成后可在「已完成」中查看完整记录，也可恢复继续处理或开启新版本。"
+                : (item.reqFlow == nil ? "" : "已核实关联正式需求验收完成。\n") + "请确认本需求的联调与验收已结束。\n完成后可在「已完成」中查看完整记录，也可恢复继续处理或开启新版本。"
             a.addButton(withTitle: existing?.state == .uploaded ? "完成本地移除" : "确认验收")
             a.addButton(withTitle: "取消")
             NSApp.activate(ignoringOtherApps: true)
@@ -826,8 +828,13 @@ extension DBoardViewModel {
             flash("确认期间需求已变化，请刷新后重新完成"); return
         }
         if let entry = existing, entry.state == .uploaded { finishArchive(entry, keepWorkspace: keepWorkspace); return }
-        guard DemandCodeReviews.checked(item).canAcceptDemand else {
-            flash("确认期间联调结论已失效，请重新核验代码版本"); return
+        let checked = DemandCodeReviews.checked(item)
+        guard checked.canConfirmCompletion else {
+            flash("确认期间需求状态或记录已变化，请刷新后重试"); return
+        }
+        if let expected = item.executionCodeReview?.codeRevision,
+           checked.executionCodeReview?.codeRevision != expected {
+            flash("确认期间代码已变化，请核对当前版本后重新确认"); return
         }
         guard DItemStore.archiveNodeID != nil else { flash("请先配置 DBOARD_ARCHIVE_NODE_ID，未执行归档"); return }
         var block = original
@@ -877,6 +884,7 @@ extension DBoardViewModel {
 
 // MARK: - 编辑表单（编辑 / 新建共用）
 struct DItemEditForm: View {
+    @Environment(\.showsDemandOrganizationActions) private var showsOrganizationActions
     @ObservedObject private var chatPrivacy = DemandChatPrivacy.shared
     @EnvironmentObject var vm: DBoardViewModel
     @EnvironmentObject var theme: ThemeManager
@@ -905,7 +913,7 @@ struct DItemEditForm: View {
             kindSelector
 
             primaryFields
-            priorityFields
+            if isNew || showsOrganizationActions { priorityFields }
             VStack(alignment: .leading, spacing: 0) {
                 DisclosureGroup(isExpanded: $detailsExpanded) {
                     engineeringFields.padding(.top, 12)
@@ -997,7 +1005,10 @@ struct DItemEditForm: View {
                     draft.kind = kind
                     if isNew && changed {
                         draft.id = DItemStore.nextID(kind: kind)
-                        if kind == .incident { draft.priority = .p0; draft.status = .inProgress }
+                        if kind == .incident {
+                            if isNew || showsOrganizationActions { draft.priority = .p0 }
+                            draft.status = .inProgress
+                        }
                     }
                 } label: {
                     Text(kind.rawValue).dboardFont(size: 12, weight: draft.effectiveKind == kind ? .semibold : .medium)
@@ -1028,14 +1039,15 @@ struct DItemEditForm: View {
                     .focused($nameFocused).accessibilityLabel("名称"))
             }
             VStack(alignment: .leading, spacing: 7) {
-                fieldLabel(draft.isIncident ? "问题现象" : "描述")
+                let summaryLabel = draft.isIncident ? "问题现象" : "需求简述"
+                fieldLabel(summaryLabel)
                 if draft.isIncident {
-                    DemandSpellField(text: $draft.desc, title: "问题现象",
+                    DemandSpellField(text: $draft.desc, title: summaryLabel,
                         placeholder: "粘贴报错、日志或截图，补上已知的接口、单号或发生时间。",
                         height: 140, showPasteButton: true)
                 } else {
-                    box(TextField("简单说明背景和预期结果，也可以稍后补充", text: $draft.desc, axis: .vertical)
-                        .lineLimit(2...7).accessibilityLabel("描述"))
+                    box(TextField("一两句说明为什么要做、希望达到什么结果，可稍后补充", text: $draft.desc, axis: .vertical)
+                        .lineLimit(2...7).accessibilityLabel(summaryLabel))
                 }
             }
         }.padding(14).workspaceSurface()
@@ -1073,8 +1085,8 @@ struct DItemEditForm: View {
     private var engineeringFields: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 7) {
-                fieldLabel("仓库 / 项目")
-                PromptContextInput(text: $draft.project, title: "仓库 / 项目")
+                fieldLabel("相关仓库")
+                PromptContextInput(text: $draft.project, title: "相关仓库")
                     .overlay(alignment: .topLeading) {
                         if draft.project.isEmpty {
                             Text("每行一个仓库名或路径，支持多个")

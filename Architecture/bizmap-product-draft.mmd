@@ -1,0 +1,23 @@
+flowchart TB
+  subgraph M[车主业务地图 · 首页结构草案]
+    direction TB
+    Entry[车主入口<br/>自有阵地 · 预约闲忙 · 下单核销 · 商城车品]
+    Cap[业务能力<br/>用户会员 · 商品与服务 · 交易与营销<br/>运营与触达 · 三方对接]
+    Support[共享支撑<br/>AI · 数据与基础 · 业务中台]
+    Entry -->|按渠道查看已核实的能力| Cap
+    Support -->|支撑| Cap
+  end
+  subgraph S[点击一条链路 · 外部渠道到店核销]
+    direction LR
+    Channel[美团 · 高德 · 抖音等] --> Route[统一路由] --> Query[查券] --> Redeem[核销]
+  end
+  Cap -->|展开三方到店服务| S
+  S -->|查看该链路的关联事实| Detail[指标与统计周期 · ReqFlow 正式需求<br/>D 板任务与排查 · 已核实的工程和工具入口]
+  classDef entry fill:#dbeafe,stroke:#1d4ed8,color:#172554;
+  classDef core fill:#dcfce7,stroke:#15803d,color:#14532d;
+  classDef path fill:#f3e8ff,stroke:#7e22ce,color:#3b0764;
+  classDef support fill:#f1f5f9,stroke:#64748b,color:#334155;
+  class Entry entry;
+  class Cap core;
+  class Channel,Route,Query,Redeem path;
+  class Support,Detail support;

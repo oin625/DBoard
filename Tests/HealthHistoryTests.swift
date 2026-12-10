@@ -17,10 +17,6 @@ final class HealthHistoryTests: XCTestCase {
         let off = earlier.addingTimeInterval(21.5 * 3600)
         let back = today.addingTimeInterval(9 * 3600)
         let water = HealthWater(at: today.addingTimeInterval(10 * 3600).timeIntervalSince1970, ml: 350)
-        let finished = HealthExercise(at: today.addingTimeInterval(8 * 3600).timeIntervalSince1970,
-            title: "散步", minutes: 30, endsAt: today.addingTimeInterval(8.5 * 3600).timeIntervalSince1970)
-        let pending = HealthExercise(at: today.addingTimeInterval(20 * 3600).timeIntervalSince1970,
-            title: "羽毛球", minutes: 60, endsAt: today.addingTimeInterval(21 * 3600).timeIntervalSince1970)
         let document = HealthDocument(days: [
             "2026-10-18": HealthDay(deskSeconds: 100),
             "2026-10-19": HealthDay(deskSeconds: 100),
@@ -29,19 +25,15 @@ final class HealthHistoryTests: XCTestCase {
             "2026-11-16": HealthDay(breaks: [HealthBreak(startedAt: off.timeIntervalSince1970,
                 endedAt: back.timeIntervalSince1970, deskSecondsBefore: 3600)]),
             "2026-11-17": HealthDay(deskSeconds: 7200, longestDeskSeconds: 3600,
-                water: [water], exercise: [finished, pending]),
+                water: [water]),
             "2026-11-18": HealthDay(deskSeconds: 100)
         ], checkpointAt: now.timeIntervalSince1970)
         let days = HealthHistory.days(in: document, at: now, calendar: calendar)
         XCTAssertEqual(days.map { HealthCalendar.key($0.date, calendar: calendar) }, ["2026-11-17", "2026-11-16", "2026-11-10", "2026-11-01", "2026-10-19"])
         let current = try XCTUnwrap(days.first)
         XCTAssertEqual(current.waterML, 350)
-        XCTAssertEqual(current.completedExercise.map(\.title), ["散步"])
-        XCTAssertEqual(current.pendingExercise.map(\.title), ["羽毛球"])
-        XCTAssertEqual(current.exerciseMinutes, 30)
         XCTAssertEqual(current.events(for: .desk).map(\.title), ["上班"])
         XCTAssertEqual(current.events(for: .water).map(\.at), [water.at])
-        XCTAssertEqual(current.events(for: .exercise).map(\.title), ["散步"])
         XCTAssertEqual(current.events.map(\.at), current.events.map(\.at).sorted())
         XCTAssertEqual(days.first { $0.id == "2026-11-16" }?.events(for: .desk).map(\.title), ["下班"])
     }
@@ -164,11 +156,8 @@ final class HealthHistoryTests: XCTestCase {
         XCTAssertTrue(store.locked(at: today.addingTimeInterval(10 * 3600), explicitAway: true))
         XCTAssertTrue(store.unlocked(at: today.addingTimeInterval(10.25 * 3600)))
         XCTAssertTrue(store.water(ml: 350, at: today.addingTimeInterval(11 * 3600)))
-        XCTAssertTrue(store.scheduleExercise(title: "羽毛球",
-            startsAt: today.addingTimeInterval(20 * 3600), endsAt: today.addingTimeInterval(21 * 3600),
-            at: today.addingTimeInterval(11 * 3600)))
         let day = try XCTUnwrap(HealthHistory.days(in: store.snapshot(at: reference), at: reference).first)
-        let view = HealthHistoryDayView(day: day, store: store, editExercise: { _ in })
+        let view = HealthHistoryDayView(day: day, store: store)
             .disclosureGroupStyle(TryDisclosureStyle())
             .padding(18).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .demandFloatingCanvas().environmentObject(ThemeManager.shared).environmentObject(FontManager.shared)
@@ -179,15 +168,12 @@ final class HealthHistoryTests: XCTestCase {
         settle()
         let root = try XCTUnwrap(window.contentView)
         let waterID = try XCTUnwrap(day.records.water.first?.id)
-        let exerciseID = try XCTUnwrap(day.records.exercise.first?.id)
         XCTAssertFalse(has(root, "health-history-water-undo-" + waterID))
-        XCTAssertFalse(has(root, "health-history-exercise-delete-" + exerciseID))
         let toggle = try action(root, "health-history-day-" + day.id)
         let point = toggle.convert(NSPoint(x: toggle.bounds.minX + 70,
             y: toggle.isFlipped ? toggle.bounds.minY + 25 : toggle.bounds.maxY - 25), to: nil)
         click(window, point); settle()
         XCTAssertTrue(has(root, "health-history-water-undo-" + waterID))
-        XCTAssertTrue(has(root, "health-history-exercise-delete-" + exerciseID))
         if let output = ProcessInfo.processInfo.environment["DBOARD_HEALTH_SNAPSHOTS"] {
             try FileManager.default.createDirectory(atPath: output, withIntermediateDirectories: true)
             for width in [CGFloat(820), 520] {

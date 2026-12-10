@@ -4,7 +4,9 @@ import SwiftUI
 /// Placement comes from the user's priority, never from an inferred deadline.
 enum DemandMatrix {
     static let rows: [[ItemPriority]] = [[.p1, .p0], [.p3, .p2]]
-    static func openItems(_ items: [DItem]) -> [DItem] { items.filter { $0.status != .completed } }
+    static func openItems(_ items: [DItem]) -> [DItem] {
+        items.filter { $0.status == .pending || $0.status == .inProgress }
+    }
     static func items(_ items: [DItem], in priority: ItemPriority) -> [DItem] {
         items.filter { $0.priority == priority }
     }

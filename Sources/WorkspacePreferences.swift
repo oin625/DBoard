@@ -29,13 +29,14 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
 }
 
 enum WorkspacePage: String, CaseIterable, Identifiable {
-    case overview, demands, todos, history
+    case overview, demands, todos, drawings, history
     var id: String { rawValue }
     var title: String {
         switch self {
         case .overview: return "概览"
         case .demands: return "需求"
         case .todos: return "零碎"
+        case .drawings: return "画布"
         case .history: return "历史"
         }
     }
@@ -44,6 +45,7 @@ enum WorkspacePage: String, CaseIterable, Identifiable {
         case .overview: return "square.grid.2x2"
         case .demands: return "list.bullet.rectangle"
         case .todos: return "checklist"
+        case .drawings: return "rectangle.and.pencil.and.ellipsis"
         case .history: return "clock.arrow.circlepath"
         }
     }
@@ -151,8 +153,7 @@ struct EmptyWorkspaceState: View {
 struct DBoardSettingsView: View {
     @ObservedObject private var prefs: WorkspacePreferences
     @ObservedObject private var theme: ThemeManager
-    @ObservedObject private var flags = FeatureFlags.shared
-    @ObservedObject private var chatPrivacy = DemandChatPrivacy.shared
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
     init(theme: ThemeManager = .shared, preferences: WorkspacePreferences = .shared) {
         self.theme = theme
@@ -160,7 +161,7 @@ struct DBoardSettingsView: View {
     }
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("设置").dboardFont(size: 11, weight: .medium)
                     .foregroundStyle(theme.current.textSecondary)
@@ -187,18 +188,21 @@ struct DBoardSettingsView: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 12).padding(.vertical, 20)
+            .padding(.top, 44) // Keep sidebar content below the window-wide unified toolbar.
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background { ThemeCanvasBackground(palette: theme.current).ignoresSafeArea() }
+            .toolbar(removing: .sidebarToggle)
             .navigationSplitViewColumnWidth(min: 160, ideal: 180, max: 220)
         } detail: {
-            pageContent
+            SettingsPageContent(prefs: prefs, theme: theme)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .navigationTitle(prefs.settingsPage.title)
                 .toolbarBackground(.hidden, for: .windowToolbar)
         }
         .navigationSplitViewStyle(.balanced)
         .background { ThemeCanvasBackground(palette: theme.current).ignoresSafeArea() }
-        .background(SettingsWindowSkinBridge(palette: theme.current))
+        .background(SettingsWindowSkinBridge(palette: theme.current, title: prefs.settingsPage.title) {
+            columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly
+        })
         .frame(minWidth: 800, idealWidth: 840, minHeight: 620, idealHeight: 650)
         .dboardFont(size: 13)
         .dboardThemeAccent()
@@ -206,8 +210,17 @@ struct DBoardSettingsView: View {
         .environmentObject(FontManager.shared)
     }
 
+}
+
+/// Page dependencies stay separate from the split's animated visibility state.
+private struct SettingsPageContent: View {
+    @ObservedObject var prefs: WorkspacePreferences
+    @ObservedObject var theme: ThemeManager
+    @ObservedObject private var flags = FeatureFlags.shared
+    @ObservedObject private var chatPrivacy = DemandChatPrivacy.shared
+
     @ViewBuilder
-    private var pageContent: some View {
+    var body: some View {
         switch prefs.settingsPage {
         case .general:
             Form {
@@ -263,22 +276,101 @@ struct DBoardSettingsView: View {
 /// Native Settings windows share the same titlebar and backing as the home window.
 private struct SettingsWindowSkinBridge: NSViewRepresentable {
     let palette: DBoardTheme
+    let title: String
+    let toggleSidebar: () -> Void
     func makeNSView(context: Context) -> SettingsWindowSkinView {
         let view = SettingsWindowSkinView()
-        view.apply(palette)
+        view.apply(palette, title: title, toggleSidebar: toggleSidebar)
         return view
     }
-    func updateNSView(_ view: SettingsWindowSkinView, context: Context) { view.apply(palette) }
+    func updateNSView(_ view: SettingsWindowSkinView, context: Context) {
+        view.apply(palette, title: title, toggleSidebar: toggleSidebar)
+    }
+    static func dismantleNSView(_ view: SettingsWindowSkinView, coordinator: ()) {
+        view.detachSidebarToggle()
+    }
 }
 
-private final class SettingsWindowSkinView: NSView {
+private final class SettingsWindowSkinView: NSView, NSToolbarDelegate {
+    private static let titleItemID = NSToolbarItem.Identifier("settings-page-title")
+    private static let sidebarItemID = NSToolbarItem.Identifier("settings-sidebar-toggle")
     private var palette = DBoardTheme.defaultTheme
+    private var settingsTitle = "设置"
+    private var toggleSidebar: () -> Void = {}
+    private weak var toolbarWindow: NSWindow?
+    private lazy var settingsToolbar: NSToolbar = {
+        let toolbar = NSToolbar(identifier: "dboard-settings-navigation")
+        toolbar.delegate = self
+        toolbar.displayMode = .iconOnly
+        toolbar.allowsUserCustomization = false
+        return toolbar
+    }()
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [Self.titleItemID, Self.sidebarItemID]
+    }
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [Self.titleItemID, Self.sidebarItemID]
+    }
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
+                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        let item = NSToolbarItem(itemIdentifier: identifier)
+        item.isNavigational = true
+        if identifier == Self.titleItemID {
+            let title = NSTextField(labelWithString: settingsTitle)
+            title.attributedStringValue = titleText(settingsTitle)
+            title.widthAnchor.constraint(equalToConstant: 164).isActive = true
+            item.view = title
+            return item
+        }
+        guard identifier == Self.sidebarItemID else { return nil }
+        item.image = NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: "展开或收起设置侧栏")
+        item.label = "展开或收起设置侧栏"
+        item.toolTip = item.label
+        item.target = self
+        item.action = #selector(toggleSettingsSidebar)
+        return item
+    }
+
+    private func titleText(_ title: String) -> NSAttributedString {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.firstLineHeadIndent = 16
+        return NSAttributedString(string: title, attributes: [
+            .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
+            .foregroundColor: NSColor.labelColor,
+            .paragraphStyle: paragraph
+        ])
+    }
+
+    @objc private func toggleSettingsSidebar() { toggleSidebar() }
+
+    private func useWindowWideTitlebar() {
+        guard let content = window?.contentView else { return }
+        var pending = [content]
+        while let view = pending.popLast() {
+            if let split = view as? NSSplitView, let controller = split.delegate as? NSSplitViewController {
+                for item in controller.splitViewItems where item.allowsFullHeightLayout {
+                    item.allowsFullHeightLayout = false
+                }
+            }
+            pending.append(contentsOf: view.subviews)
+        }
+    }
+
+    func detachSidebarToggle() {
+        if let window = toolbarWindow, window.toolbar === settingsToolbar { window.toolbar = nil }
+        toolbarWindow = nil
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        apply(palette)
+        if toolbarWindow !== window { detachSidebarToggle() }
+        apply(palette, title: settingsTitle, toggleSidebar: toggleSidebar)
     }
-    func apply(_ palette: DBoardTheme) {
+    func apply(_ palette: DBoardTheme, title: String, toggleSidebar: @escaping () -> Void) {
         self.palette = palette
+        self.settingsTitle = title
+        self.toggleSidebar = toggleSidebar
         guard let window else { return }
         if !window.styleMask.contains(.fullSizeContentView) {
             let frame = window.frame
@@ -288,6 +380,17 @@ private final class SettingsWindowSkinView: NSView {
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
         window.toolbarStyle = .unified
+        window.title = ""
+        window.setAccessibilityLabel(title)
+        window.titleVisibility = .hidden
+        // Match the home window's title-then-toggle layout without following a split column.
+        if window.toolbar !== settingsToolbar { window.toolbar = settingsToolbar }
+        if let label = settingsToolbar.items.first(where: { $0.itemIdentifier == Self.titleItemID })?.view as? NSTextField {
+            label.attributedStringValue = titleText(title)
+        }
+        toolbarWindow = window
+        useWindowWideTitlebar()
+        DispatchQueue.main.async { [weak self] in self?.useWindowWideTitlebar() }
         window.isOpaque = !palette.nativeBlur
         window.backgroundColor = palette.nativeBlur ? .clear : NSColor(palette.background)
         if let surface = window.contentView { WorkspaceNativeHitSurface.install(in: surface) }

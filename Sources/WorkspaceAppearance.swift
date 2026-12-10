@@ -9,25 +9,83 @@ struct WorkspaceSurface: ViewModifier {
     var highlighted = false
 
     func body(content: Content) -> some View {
+        let palette = theme.current
         content
             .background {
-                ThemeCardFill(palette: theme.current,
-                    opacity: floatingCanvas ? theme.current.floatingCardOpacity(for: colorScheme) : nil)
+                ThemeSurfaceBackground(palette: palette, radius: radius, highlighted: highlighted,
+                    opacity: floatingCanvas ? palette.floatingCardOpacity(for: colorScheme) : nil)
             }
-            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: palette.surfaceRadius(radius), style: .continuous))
+            .shadow(color: palette.shadow.opacity(palette.visualStyle == .studio ? 0 : (colorScheme == .dark ? 0.12 : 0.035)),
+                    radius: palette.visualStyle == .paper ? 2 : 5, x: 0, y: palette.visualStyle == .paper ? 1 : 2)
+    }
+}
+
+/// Shared with the skin miniatures so previews show the actual shape and selection language.
+struct ThemeSurfaceBackground: View {
+    let palette: DBoardTheme
+    var radius: CGFloat = 14
+    var highlighted = false
+    var opacity: Double? = nil
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: palette.surfaceRadius(radius), style: .continuous)
+        ThemeCardFill(palette: palette, opacity: opacity)
+            .clipShape(shape)
             .overlay {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(highlighted ? Color.accentColor.opacity(0.4) : theme.current.separator.opacity(0.25),
-                                  lineWidth: highlighted ? 1 : 0.5)
-                    .allowsHitTesting(false)
+                shape.strokeBorder(highlighted ? palette.accentPrimary.opacity(0.55) : palette.separator.opacity(palette.visualStyle == .ambient ? 0.25 : 0.5),
+                                   lineWidth: palette.visualStyle == .studio || highlighted ? 1 : 0.5)
             }
-            .shadow(color: theme.current.shadow.opacity(colorScheme == .dark ? 0.12 : 0.035), radius: 5, x: 0, y: 2)
+            .overlay(alignment: .leading) {
+                if highlighted && palette.visualStyle == .paper {
+                    Rectangle().fill(palette.accentPrimary).frame(width: 3).padding(.vertical, 8)
+                }
+            }
+            .allowsHitTesting(false)
+    }
+}
+
+struct ThemeDemandRowBackground: View {
+    let palette: DBoardTheme
+    let selected: Bool
+    var body: some View {
+        ZStack(alignment: .leading) {
+            if palette.visualStyle == .ambient {
+                if selected {
+                    RoundedRectangle(cornerRadius: 7).fill(palette.accentPrimary.opacity(0.14))
+                    RoundedRectangle(cornerRadius: 7).strokeBorder(palette.accentPrimary.opacity(0.56), lineWidth: 1)
+                }
+            } else {
+                Rectangle().fill(selected ? palette.accentPrimary.opacity(palette.visualStyle == .paper ? 0.07 : 0.12) : Color.clear)
+                VStack { Spacer(minLength: 0); Rectangle().fill(palette.separator.opacity(0.45)).frame(height: 0.5) }
+                if selected {
+                    Rectangle().fill(palette.accentPrimary).frame(width: palette.visualStyle == .paper ? 3 : 2)
+                        .padding(.vertical, palette.visualStyle == .paper ? 7 : 0)
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+private struct WorkspaceHeadingStyle: ViewModifier {
+    @EnvironmentObject private var theme: ThemeManager
+    @ObservedObject private var fonts = FontManager.shared
+    @Environment(\.dboardFontOverride) private var override
+    let size: CGFloat
+    let weight: Font.Weight
+    func body(content: Content) -> some View {
+        content.font(theme.current.headingFont(size: size, weight: weight, fallback: override ?? fonts.current))
     }
 }
 
 extension View {
     func workspaceSurface(radius: CGFloat = 14, highlighted: Bool = false) -> some View {
         modifier(WorkspaceSurface(radius: radius, highlighted: highlighted))
+    }
+
+    func dboardHeading(size: CGFloat, weight: Font.Weight = .semibold) -> some View {
+        modifier(WorkspaceHeadingStyle(size: size, weight: weight))
     }
 }
 
@@ -70,11 +128,17 @@ struct WorkspaceActionStyle: ButtonStyle {
             .padding(.horizontal, 12).dboardClickTarget()
             .foregroundStyle(prominent ? Color.white : Color.primary)
             .background {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(prominent ? theme.current.controlAccent : theme.current.accentPrimary.opacity(configuration.isPressed ? 0.12 : 0.065))
+                RoundedRectangle(cornerRadius: theme.current.buttonRadius, style: .continuous)
+                    .fill(prominent ? theme.current.controlAccent : (theme.current.visualStyle == .studio ? theme.current.cardFill : theme.current.accentPrimary.opacity(configuration.isPressed ? 0.12 : 0.065)))
+                    .overlay {
+                        if theme.current.visualStyle != .ambient {
+                            RoundedRectangle(cornerRadius: theme.current.buttonRadius)
+                                .strokeBorder(prominent ? Color.clear : theme.current.separator.opacity(0.65), lineWidth: 0.75)
+                        }
+                    }
             }
             .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
-            .contentShape(RoundedRectangle(cornerRadius: 8))
+            .contentShape(RoundedRectangle(cornerRadius: theme.current.buttonRadius))
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }

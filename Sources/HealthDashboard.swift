@@ -1,7 +1,7 @@
 import SwiftUI
 import Charts
 
-private enum HealthDashboardChart { case water, desk, exercise }
+private enum HealthDashboardChart { case water, desk }
 
 // Receive plot clicks directly in the floating window, while wheel events keep scrolling.
 private struct HealthDashboardChartTapTarget: NSViewRepresentable {
@@ -31,7 +31,6 @@ struct HealthDashboardView: View {
     let value: HealthDocument
     let now: Date
     @ObservedObject var store: HealthStore
-    let editExercise: (HealthExercise) -> Void
     let back: () -> Void
     @State private var perspective: HealthDashboardPerspective
     @State private var anchor: Date
@@ -39,10 +38,10 @@ struct HealthDashboardView: View {
     @EnvironmentObject private var theme: ThemeManager
 
     init(value: HealthDocument, now: Date, store: HealthStore,
-         editExercise: @escaping (HealthExercise) -> Void, back: @escaping () -> Void,
+         back: @escaping () -> Void,
          initialPerspective: HealthDashboardPerspective = .week) {
         self.value = value; self.now = now; self.store = store
-        self.editExercise = editExercise; self.back = back
+        self.back = back
         _perspective = State(initialValue: initialPerspective)
         _anchor = State(initialValue: now)
     }
@@ -66,7 +65,7 @@ struct HealthDashboardView: View {
                     .dboardFont(size: 22, weight: .semibold)
                 ScrollView {
                     if let day = HealthHistory.day(in: value, on: date, at: now) {
-                        HealthHistoryDayView(day: day, store: store, editExercise: editExercise,
+                        HealthHistoryDayView(day: day, store: store,
                             showsYear: true, initiallyExpanded: true).padding(.vertical, 4)
                     } else {
                         Text("这一天没有记录").dboardFont(size: 13).foregroundStyle(theme.current.textSecondary)
@@ -82,7 +81,6 @@ struct HealthDashboardView: View {
                         Text(coverage(statistics)).dboardFont(size: 11).foregroundStyle(theme.current.textSecondary)
                         water(statistics)
                         desk(statistics)
-                        exercise(statistics)
                         if perspective == .day {
                             Button("查看当天明细") { selectedDay = period.start }
                                 .demandButtonStyle(WorkspaceActionStyle()).demandKeyboardID("health-dashboard-open-day")
@@ -203,24 +201,6 @@ struct HealthDashboardView: View {
         if perspective == .day { metric("离座", "\(statistics.breakCount) 次") }
     }
 
-    private func exercise(_ statistics: HealthStatistics) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Label("运动", systemImage: "figure.run").dboardFont(size: 14, weight: .medium)
-                .foregroundStyle(theme.current.accentPrimary)
-            HStack(alignment: .top, spacing: 28) {
-                headline(statistics.exerciseCount.formatted(), unit: "次",
-                    label: "已计入的运动", id: "health-dashboard-exercise-count")
-                metric("总时长", HealthDuration.text(Double(statistics.exerciseMinutes * 60)))
-                metric("平均每次", statistics.exerciseAverageMinutes.map { decimal($0) + " 分钟" } ?? "—")
-            }
-            if statistics.inferredExerciseCount > 0 {
-                Text("\(statistics.inferredExerciseCount) 次按已结束的运动安排计入")
-                    .dboardFont(size: 11).foregroundStyle(theme.current.textSecondary)
-            }
-            if perspective != .day { chart(statistics, kind: .exercise) }
-        }.padding(20).frame(maxWidth: .infinity, alignment: .leading).workspaceSurface(radius: 17)
-    }
-
     private func chart(_ statistics: HealthStatistics, kind: HealthDashboardChart) -> some View {
         Chart(statistics.days) { day in
             if kind == .water {
@@ -228,7 +208,7 @@ struct HealthDashboardView: View {
                     BarMark(x: .value("日期", day.date, unit: .day), y: .value("喝水量", amount))
                         .foregroundStyle(theme.current.accentPrimary)
                 }
-            } else if kind == .desk {
+            } else {
                 if let seconds = day.deskSeconds {
                     BarMark(x: .value("日期", day.date, unit: .day), y: .value("累计办公", seconds / 60))
                         .foregroundStyle(theme.current.accentPrimary.opacity(0.6))
@@ -240,9 +220,6 @@ struct HealthDashboardView: View {
                     PointMark(x: .value("日期", day.date, unit: .day), y: .value("最长连续办公", seconds / 60))
                         .foregroundStyle(theme.current.accentSecondary)
                 }
-            } else if !day.exercises.isEmpty {
-                BarMark(x: .value("日期", day.date, unit: .day), y: .value("运动时长", day.exerciseMinutes))
-                    .foregroundStyle(theme.current.accentPrimary)
             }
         }
         .chartXScale(domain: statistics.period.start...statistics.period.chartEnd)
@@ -268,7 +245,7 @@ struct HealthDashboardView: View {
             }
         }
         .accessibilityLabel(kind == .water ? "每日喝水总量，单位毫升" :
-            (kind == .desk ? "每日累计和最长连续办公，单位分钟" : "每日已计入运动时长，单位分钟"))
+            "每日累计和最长连续办公，单位分钟")
     }
 
     private func dailyDetails(_ statistics: HealthStatistics) -> some View {

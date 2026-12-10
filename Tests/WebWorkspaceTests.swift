@@ -14,7 +14,8 @@ final class WebWorkspaceTests: XCTestCase {
         defaults.set(try JSONEncoder().encode(["reqflow": legacy, "apprelease": legacy, "audihome": legacy]), forKey: "shortcuts.bindings")
         let shortcuts = ShortcutPreferences(defaults: defaults)
         XCTAssertEqual(shortcuts.binding(for: "webworkspace"), GlobalShortcut(keyCode: UInt32(kVK_ANSI_A), modifiers: UInt32(controlKey), keyLabel: "A"))
-        for id in ["reqflow", "apprelease", "audihome"] {
+        XCTAssertEqual(shortcuts.binding(for: "reqflow"), legacy)
+        for id in ["apprelease", "audihome"] {
             XCTAssertNil(shortcuts.binding(for: id)); XCTAssertNil(shortcuts.overrides[id])
         }
         XCTAssertFalse(shortcuts.set(try XCTUnwrap(shortcuts.binding(for: "webworkspace")), for: "clipboard"))

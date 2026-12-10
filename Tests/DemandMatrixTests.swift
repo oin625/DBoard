@@ -22,14 +22,21 @@ final class DemandMatrixTests: XCTestCase {
         XCTAssertEqual(DemandMatrix.rows.flatMap { $0 }.flatMap { DemandMatrix.items(items, in: $0) }.count, items.count)
     }
 
+    @MainActor
     func testOverviewIncludesAllOpenItemsWithoutListPreviewLimit() {
         var items = (881...890).map { item("D" + String($0), .p1) }
         items.append(item("D891", .p3, status: .suspended))
         items.append(item("D892", .p0, status: .completed))
         let open = DemandMatrix.openItems(items)
-        XCTAssertEqual(open.count, 11)
-        XCTAssertTrue(open.contains { $0.id == "D891" })
+        XCTAssertEqual(open.count, 10)
+        XCTAssertFalse(open.contains { $0.id == "D891" })
         XCTAssertFalse(open.contains { $0.id == "D892" })
+        items[10].status = .inProgress
+        XCTAssertTrue(DemandMatrix.openItems(items).contains { $0.id == "D891" })
+        XCTAssertFalse(StatusPill.targets(from: .inProgress, allowsSuspension: false).contains(.suspended))
+        XCTAssertTrue(StatusPill.targets(from: .suspended, allowsSuspension: false).isEmpty)
+        XCTAssertTrue(StatusPill.targets(from: .inProgress, allowsSuspension: true).contains(.suspended))
+        XCTAssertTrue(StatusPill.targets(from: .suspended, allowsSuspension: true).contains(.inProgress))
         let vm = DBoardViewModel(loadCache: false)
         vm.items = open
         vm.demandQuery = "D887"

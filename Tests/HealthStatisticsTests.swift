@@ -18,17 +18,10 @@ final class HealthStatisticsTests: XCTestCase {
     private var sample: HealthDocument {
         let monday = date(2026, 11, 16)
         let tuesday = date(2026, 11, 17)
-        let ended = HealthExercise(at: now.addingTimeInterval(-7200).timeIntervalSince1970,
-            title: "散步安排", minutes: 60, endsAt: now.addingTimeInterval(-3600).timeIntervalSince1970)
-        let pending = HealthExercise(at: now.addingTimeInterval(7200).timeIntervalSince1970,
-            title: "稍后的安排", minutes: 120, endsAt: now.addingTimeInterval(10800).timeIntervalSince1970)
-        let futureLegacy = HealthExercise(at: now.addingTimeInterval(3600).timeIntervalSince1970,
-            title: "未来的手动记录", minutes: 120)
         return HealthDocument(days: [
             "2026-10-10": HealthDay(deskSeconds: 5000, water: [HealthWater(at: date(2026, 10, 10).timeIntervalSince1970, ml: 2000)]),
             "2026-11-16": HealthDay(deskSeconds: 7200, longestDeskSeconds: 3600,
                 water: [HealthWater(at: monday.timeIntervalSince1970, ml: 1050)],
-                exercise: [HealthExercise(at: monday.timeIntervalSince1970, title: "手动运动", minutes: 30)],
                 breaks: [HealthBreak(startedAt: monday.addingTimeInterval(36000).timeIntervalSince1970,
                     endedAt: tuesday.timeIntervalSince1970)]),
             "2026-11-17": HealthDay(water: [HealthWater(at: tuesday.timeIntervalSince1970, ml: 1400)],
@@ -36,8 +29,7 @@ final class HealthStatisticsTests: XCTestCase {
                     endedAt: tuesday.timeIntervalSince1970)]),
             "2026-11-18": HealthDay(deskSeconds: 3600, longestDeskSeconds: 1800,
                 water: [HealthWater(at: now.timeIntervalSince1970, ml: 700),
-                    HealthWater(at: now.addingTimeInterval(3600).timeIntervalSince1970, ml: 9000)],
-                exercise: [ended, pending, futureLegacy]),
+                    HealthWater(at: now.addingTimeInterval(3600).timeIntervalSince1970, ml: 9000)]),
             "2026-11-19": HealthDay(deskSeconds: 999999, water: [HealthWater(at: date(2026, 11, 19).timeIntervalSince1970, ml: 9999)])
         ], mode: .paused, checkpointAt: now.timeIntervalSince1970)
     }
@@ -84,10 +76,6 @@ final class HealthStatisticsTests: XCTestCase {
         XCTAssertEqual(statistics.deskDailyAverage, 5400)
         XCTAssertEqual(statistics.longestDeskSeconds, 3600)
         XCTAssertEqual(statistics.breakCount, 1, "Off-work across midnight is not a same-day break.")
-        XCTAssertEqual(statistics.exerciseCount, 2)
-        XCTAssertEqual(statistics.exerciseMinutes, 90)
-        XCTAssertEqual(statistics.exerciseAverageMinutes, 45)
-        XCTAssertEqual(statistics.inferredExerciseCount, 1)
         XCTAssertNil(statistics.days[1].deskSeconds)
         XCTAssertNotEqual(statistics.days[0].deskSeries, statistics.days[2].deskSeries,
             "The chart must leave a gap across dates without office records.")
@@ -98,19 +86,15 @@ final class HealthStatisticsTests: XCTestCase {
         let day = HealthStatistics(document: document, period: period(.day))
         XCTAssertEqual(day.waterML, 700)
         XCTAssertEqual(day.deskSeconds, 3600)
-        XCTAssertEqual(day.exerciseCount, 1)
         let month = HealthStatistics(document: document, period: period(.month))
         XCTAssertEqual(month.days.count, 18)
         XCTAssertEqual(month.waterML, 3150)
         XCTAssertEqual(month.waterDayCount, 3)
         document.days["2026-11-17"]?.water.removeAll()
-        document.days["2026-11-18"]?.exercise.removeAll()
         let updated = HealthStatistics(document: document, period: period(.week))
         XCTAssertEqual(updated.waterML, 1750)
         XCTAssertEqual(updated.waterDayCount, 2)
         XCTAssertEqual(updated.waterDailyAverage, 875)
-        XCTAssertEqual(updated.exerciseCount, 1)
-        XCTAssertEqual(updated.exerciseAverageMinutes, 30)
     }
 
     func testEmptyAndFuturePeriodsKeepMissingDataDistinctFromZero() {
@@ -120,10 +104,8 @@ final class HealthStatisticsTests: XCTestCase {
         XCTAssertEqual(statistics.waterML, 0)
         XCTAssertNil(statistics.waterDailyAverage)
         XCTAssertNil(statistics.deskDailyAverage)
-        XCTAssertNil(statistics.exerciseAverageMinutes)
         XCTAssertTrue(statistics.days.allSatisfy { $0.waterML == nil && $0.deskSeconds == nil })
         let future = HealthStatistics(document: sample, period: period(.month, anchor: date(2026, 12, 1)))
         XCTAssertTrue(future.days.isEmpty)
-        XCTAssertEqual(future.exerciseCount, 0)
     }
 }

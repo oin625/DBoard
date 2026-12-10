@@ -183,6 +183,7 @@ for item in all_items:
         'testTeam': [clean_name(x) for x in (item.get('testTeam') or '').split(',') if x.strip()] if isinstance(item.get('testTeam'), str) else [],
         'submitTime': (item.get('createTime') or '')[:10],
         'onlineTime': (item.get('onlineTime') or '')[:10],
+        'launchTime': (item.get('launchTime') or '')[:10],
         'tags': item.get('tags', '') or '',
         'flow': flow,
         'docs': [],

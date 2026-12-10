@@ -84,13 +84,17 @@ final class ExcalidrawDocument {
         files.merge(snapshot["files"] as? [String: Any] ?? [:]) { _, new in new }
         merged["files"] = files
         let target: URL
-        if isUntitled {
-            guard let destination, Self.handles(destination) else { throw DocumentError.missingDestination }
+        if let destination {
+            guard Self.handles(destination) else { throw DocumentError.missingDestination }
             target = destination.standardizedFileURL.resolvingSymlinksInPath()
+        } else {
+            guard !isUntitled else { throw DocumentError.missingDestination }
+            target = url
+        }
+        if isUntitled || target != url {
             let actual = FileManager.default.fileExists(atPath: target.path) ? try Data(contentsOf: target) : nil
             guard actual == expectedDestinationData else { throw DocumentError.changedOnDisk }
         } else {
-            target = url
             guard try Data(contentsOf: target) == diskData else { throw DocumentError.changedOnDisk }
             if Self.equal(merged, original) { return false }
         }

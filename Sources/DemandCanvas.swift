@@ -14,12 +14,16 @@ struct ThemeCanvasBackground: View {
             } else {
                 palette.background
             }
-            MeshGradient(width: 3, height: 3,
-                points: [.init(0, 0), .init(0.5, 0), .init(1, 0),
-                         .init(0, 0.5), .init(0.5, 0.5), .init(1, 0.5),
-                         .init(0, 1), .init(0.5, 1), .init(1, 1)],
-                colors: palette.meshColors)
-                .opacity(palette.meshOpacity(for: colorScheme))
+            if palette.visualStyle == .ambient {
+                MeshGradient(width: 3, height: 3,
+                    points: [.init(0, 0), .init(0.5, 0), .init(1, 0),
+                             .init(0, 0.5), .init(0.5, 0.5), .init(1, 0.5),
+                             .init(0, 1), .init(0.5, 1), .init(1, 1)],
+                    colors: palette.meshColors)
+                    .opacity(palette.meshOpacity(for: colorScheme))
+            } else if palette.visualStyle == .paper {
+                PaperFibers(color: palette.separator)
+            }
             if palette == .nova {
                 // Broad facets add depth without a timer, particles, or effects over the text.
                 AngularGradient(
@@ -56,6 +60,26 @@ struct ThemeCanvasBackground: View {
             }
         }
         .allowsHitTesting(false)
+    }
+}
+
+/// Deterministic, static fibers; no images, timers or moving texture behind text.
+private struct PaperFibers: View {
+    let color: Color
+    var body: some View {
+        Canvas(rendersAsynchronously: true) { context, size in
+            var fibers = Path()
+            for row in 0..<Int(size.height / 18) {
+                for column in 0..<Int(size.width / 22) {
+                    let offset = CGFloat((row * 7 + column * 11) % 13)
+                    let point = CGPoint(x: CGFloat(column) * 22 + offset, y: CGFloat(row) * 18 + offset * 0.4)
+                    fibers.move(to: point)
+                    fibers.addLine(to: CGPoint(x: point.x + 2 + offset * 0.2, y: point.y + 0.5))
+                }
+            }
+            context.stroke(fibers, with: .color(color.opacity(0.16)), lineWidth: 0.5)
+        }
+        .accessibilityHidden(true)
     }
 }
 

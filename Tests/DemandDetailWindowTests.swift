@@ -13,7 +13,8 @@ final class DemandDetailWindowTests: XCTestCase {
     func testMatrixClickOpensOnlyDemandWindowWithoutPresentingHomeSheetOrExpandingHomeCards() throws {
         _ = NSApplication.shared
         let vm = DBoardViewModel(loadCache: false)
-        let selected = item("D881", title: "只显示这条需求")
+        var selected = item("D881", title: "只显示这条需求")
+        selected.status = .inProgress
         vm.items = [selected, item("D882", title: "不应出现在详情窗口的另一条需求")]
         let controller = DemandDetailWindowController(activates: false)
         vm.demandWindowPresenter = { controller.show($0) }
@@ -49,7 +50,8 @@ final class DemandDetailWindowTests: XCTestCase {
         XCTAssertTrue(vm.demandEditorInWindow)
         XCTAssertTrue(vm.expandedIDs.isEmpty, "Detail expansion must not change the home list")
         let controls = descendants(try XCTUnwrap(detail.contentView)).compactMap { $0 as? DemandKeyboardActionView }
-        XCTAssertTrue(controls.contains { $0.keyboardIdentifier == "workspace-detail-action-D881" })
+        XCTAssertFalse(controls.contains { $0.keyboardIdentifier == "workspace-detail-action-D881" })
+        XCTAssertTrue(controls.contains { $0.keyboardIdentifier == "workspace-detail-pause-D881" })
         XCTAssertFalse(controls.contains { $0.keyboardIdentifier == "demand-list-toggle-D881" })
         try snapshot(detail, name: "demand-only")
         let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
@@ -181,7 +183,7 @@ final class DemandDetailWindowTests: XCTestCase {
         let window = try XCTUnwrap(controller.window)
         let root = try XCTUnwrap(window.contentView)
         let editors = descendants(root).compactMap { $0 as? NSTextView }.filter { !$0.isFieldEditor && $0.isEditable }
-        let code = try XCTUnwrap(editors.first { $0.string == "ultra 锁券链路" })
+        XCTAssertFalse(editors.contains { $0.string == "ultra 锁券链路" })
         let materials = try XCTUnwrap(editors.first { $0.string == "方案资料" })
         let intent = try XCTUnwrap(editors.first { $0.string.hasPrefix("改造接口") })
         let supplement = try XCTUnwrap(editors.first { $0.string == "等待外部确认" })
@@ -191,7 +193,7 @@ final class DemandDetailWindowTests: XCTestCase {
                 context: nil, characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48)!
         }
         let navigation = try XCTUnwrap(controller.keyboardNavigation)
-        XCTAssertTrue(window.makeFirstResponder(code))
+        XCTAssertTrue(window.makeFirstResponder(materials))
         var passedActions = 0
         @MainActor func nextEditor(backwards: Bool = false) {
             for _ in 0..<40 {
@@ -202,7 +204,7 @@ final class DemandDetailWindowTests: XCTestCase {
             }
             XCTFail("Tab did not reach another text editor")
         }
-        for next in [materials, intent, supplement, code] {
+        for next in [intent, supplement, materials] {
             nextEditor()
             XCTAssertTrue(window.firstResponder === next, "Inputs keep their visual order while buttons also enter the Tab sequence")
         }
@@ -211,11 +213,11 @@ final class DemandDetailWindowTests: XCTestCase {
         XCTAssertTrue(window.firstResponder === supplement)
         supplement.insertText("，已补充", replacementRange: supplement.selectedRange())
         nextEditor()
-        XCTAssertTrue(window.firstResponder === code)
+        XCTAssertTrue(window.firstResponder === materials)
         XCTAssertTrue(editors.allSatisfy { !$0.string.contains("\t") })
-        code.setMarkedText("未完成输入", selectedRange: NSRange(location: 5, length: 0), replacementRange: code.selectedRange())
+        materials.setMarkedText("未完成输入", selectedRange: NSRange(location: 5, length: 0), replacementRange: materials.selectedRange())
         XCTAssertNotNil(navigation.handleKeyPress(key()), "Tab does not interrupt IME composition")
-        code.unmarkText()
+        materials.unmarkText()
         controller.close()
         settle()
         XCTAssertTrue(vm.promptDraftStore.drafts[selected.id]?.sections.supplement.contains("已补充") == true)

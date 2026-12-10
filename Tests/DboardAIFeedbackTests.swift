@@ -14,8 +14,9 @@ final class DboardAIFeedbackTests: XCTestCase {
         XCTAssertTrue(copied.contains("D014「锁券接口」"))
         XCTAssertTrue(copied.contains("'/Users/fixture/.local/bin/dboard-ai' context 'D014'"))
         XCTAssertTrue(copied.contains("每轮结束前"))
-        XCTAssertEqual(copied.components(separatedBy: "\n").count, DemandChatPrivacy.isEnabled ? 3 : 4)
-        XCTAssertLessThan(copied.count, 300)
+        XCTAssertTrue(copied.contains("读取当前明细状态和未解决的联调问题"))
+        XCTAssertEqual(copied.components(separatedBy: "\n").count, DemandChatPrivacy.isEnabled ? 4 : 5)
+        XCTAssertLessThan(copied.count, 350)
         XCTAssertFalse(copied.contains("很长的需求内容"))
         XCTAssertFalse(copied.contains("feature/lock-coupon"))
         XCTAssertEqual(DemandPromptSections(stored: item.prompt), sections)
@@ -31,6 +32,24 @@ final class DboardAIFeedbackTests: XCTestCase {
         XCTAssertTrue(copied.contains("--change 'C002'"))
         XCTAssertTrue(copied.contains("'\\''"))
         XCTAssertFalse(copied.contains("## 要做什么"))
+    }
+
+    func testIncidentExecutionPromptFollowsTaskKindAndLeavesHistoryReadOnly() {
+        let opening = "先用自己的话复述我的目标、发生的问题和已知约束。"
+        let productionQuery = "涉及线上 ES 或 MySQL 时，提供限定到本次对象的只读查询，由我执行并回传结果。"
+        for id in ["P001", "D014"] {
+            var item = DItem(id: id, project: "ultra", title: "接口异常", headerTitle: "接口排查",
+                status: .inProgress, priority: .p0, deadline: nil, branch: nil, startDate: nil, milestones: [])
+            XCTAssertFalse(DboardAITaskContext.readInstruction(item: item).contains(opening))
+            item.kind = .incident
+            let copied = DboardAITaskContext.readInstruction(item: item)
+            XCTAssertTrue(copied.contains("context '\(id)'"))
+            XCTAssertTrue(copied.contains(opening))
+            XCTAssertTrue(copied.hasSuffix(productionQuery))
+            XCTAssertFalse(DboardAITaskContext.readInstruction(item: item, archiveRevision: "archive").contains(opening))
+            item.status = .completed
+            XCTAssertFalse(DboardAITaskContext.readInstruction(item: item).contains(opening))
+        }
     }
 
     @MainActor
