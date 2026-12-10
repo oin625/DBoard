@@ -29,13 +29,14 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
 }
 
 enum WorkspacePage: String, CaseIterable, Identifiable {
-    case overview, demands, todos, history
+    case overview, demands, todos, workBrain, history
     var id: String { rawValue }
     var title: String {
         switch self {
         case .overview: return "概览"
         case .demands: return "需求"
         case .todos: return "零碎"
+        case .workBrain: return "工作大脑"
         case .history: return "历史"
         }
     }
@@ -44,6 +45,7 @@ enum WorkspacePage: String, CaseIterable, Identifiable {
         case .overview: return "square.grid.2x2"
         case .demands: return "list.bullet.rectangle"
         case .todos: return "checklist"
+        case .workBrain: return "sparkles"
         case .history: return "clock.arrow.circlepath"
         }
     }

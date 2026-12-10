@@ -68,6 +68,8 @@ struct DemandKeyboardPrimitiveButtonStyle<Base: PrimitiveButtonStyle>: Primitive
 }
 
 struct DemandKeyboardDisclosureStyle: DisclosureGroupStyle {
+    var verticalPadding: CGFloat = 0
+
     func makeBody(configuration: Configuration) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Button { configuration.isExpanded.toggle() } label: {
@@ -75,7 +77,10 @@ struct DemandKeyboardDisclosureStyle: DisclosureGroupStyle {
                     Image(systemName: configuration.isExpanded ? "chevron.down" : "chevron.right")
                         .dboardFont(size: 9, weight: .semibold).foregroundStyle(.secondary).frame(width: 10)
                     configuration.label
-                }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }
+                .padding(.vertical, verticalPadding)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }.demandButtonStyle(.plain)
             if configuration.isExpanded { configuration.content.demandKeyboardID("") }
         }

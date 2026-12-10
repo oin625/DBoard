@@ -50,6 +50,25 @@ window.dboardDrawing = {
   },
   fit() { api?.scrollToContent(api.getSceneElements(), { fitToContent: true, viewportZoomFactor: 0.92 }); },
 };
+function focusDrawingLink(element, event) {
+  let link;
+  try {
+    link = new URL(element.link);
+  } catch {
+    return;
+  }
+  if (link.protocol !== location.protocol || link.host !== location.host || link.pathname !== location.pathname) return;
+  const targetID = link.searchParams.get("element");
+  if (!targetID) return;
+  event.preventDefault();
+  const target = api?.getSceneElements().find((item) => item.id === targetID);
+  if (!target) {
+    api?.setToast({ message: "图内跳转目标不存在" });
+    return;
+  }
+  api.scrollToContent([target], { fitToContent: true, viewportZoomFactor: 0.88 });
+}
+
 function Editor() {
   const [scene, updateScene] = useState(null);
   setScene = updateScene;
@@ -67,7 +86,7 @@ function Editor() {
         send({ type: "loaded", elementCount: api.getSceneElements().length });
       }, 100);
     }}
-    onChange={change}
+    onChange={change} onLinkOpen={focusDrawingLink}
     UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false,
       export: false, saveAsImage: false }, tools: { image: true } }}
     renderEmbeddable={() => null}>

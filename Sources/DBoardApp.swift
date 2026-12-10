@@ -6,6 +6,10 @@ import Combine
 @main
 struct DBoardApp: App {
     init() {
+        if let argument = CommandLine.arguments.dropFirst().first,
+           ["--work-brain-check", "--work-brain-smoke"].contains(argument) {
+            exit(WorkBrainRuntime.checkInstallation(sample: argument == "--work-brain-smoke"))
+        }
         if let index = CommandLine.arguments.firstIndex(of: "--dboard-delivery-cli") {
             DemandDeliveryCommand.run(Array(CommandLine.arguments[index...]))
         }
@@ -46,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private let tryQuickOpenWindow = TryQuickOpenWindowController()
     private let mainFocusReturn = PanelFocusReturn()
     private var debugTriggerTimer: Timer?
+    private var workBrainTimer: Timer?
 
     private var isDetached = false   // 面板脱出为独立窗口(不置顶)
     private let panelTearOff = TearOffObserver()
@@ -78,6 +83,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
     }
 
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completion: @escaping (UNNotificationPresentationOptions) -> Void) {
+        let isWorkBrainNotice = notification.request.content.userInfo[WorkBrainNotifications.key] != nil
+        completion(isWorkBrainNotice ? [.banner, .list, .sound] : [])
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completion: @escaping () -> Void) {
+        if let id = response.notification.request.content.userInfo[WorkBrainNotifications.key] as? String {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.viewModel != nil else { return }
+                self.detachPanel()
+                self.viewModel.focusItem(id)
+            }
+        }
+        completion()
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         if let editor = NSApp.keyWindow?.firstResponder as? TryNoteTextView {
             if editor.hasMarkedText() { editor.unmarkText() }
@@ -107,6 +130,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         NSLog("DBoard: statusItem created: \(statusItem != nil)")
 
         viewModel = DBoardViewModel()
+        workBrainTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            self?.viewModel.processWorkBrain()
+        }
         viewModel.demandWindowPresenter = { [weak self] vm in
             guard let self else { return }
             self.closeMainPopover(restoreFocus: false)

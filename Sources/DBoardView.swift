@@ -116,6 +116,11 @@ final class DBoardViewModel: ObservableObject {
     let promptDraftStore: DemandPromptDraftStore
     let changeDraftStore: DemandChangeDraftStore
     lazy var deliveryCoordinator = DemandDeliveryCoordinator()
+    let workBrainQueue = WorkBrainQueue()
+    let workBrainWorker = DispatchQueue(label: "dboard.work-brain", qos: .utility)
+    var workBrainPreflightChecked = Set<String>()
+    @Published var workBrainActivity: WorkBrainActivity?
+    @Published var workBrainEntries: [String: WorkBrainQueue.Entry] = [:]
     @Published var feedback: WorkspaceFeedback?
     private var feedbackDismiss: DispatchWorkItem?
     let spaces = WorkspaceSpaces()
@@ -158,7 +163,7 @@ final class DBoardViewModel: ObservableObject {
     private var fileObserver: FileRefreshObserver?
     private var syncRunning = false
     private var syncQueued = false
-    private let allowsRemoteOperations: Bool
+    let allowsRemoteOperations: Bool
     private var lastSelfWrite: Date = .distantPast
     var workspaceReloadGeneration: UInt64 = 0
     var workspaceAppliedContent: String?
@@ -189,7 +194,29 @@ final class DBoardViewModel: ObservableObject {
         reqFlowObservation = self.reqFlow.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
-        if loadCache { reload(); startWatching(); observeCalendarChanges() }
+        if loadCache {
+            reload()
+            startWatching()
+            observeCalendarChanges()
+            do { workBrainEntries = try workBrainQueue.recoverInterruptedSends() }
+            catch { flash("工作大脑队列读取失败，原记录已保留") }
+        }
+    }
+
+    func enqueueWorkBrain(_ id: String, changeID: String? = nil) {
+        guard allowsRemoteOperations else { return }
+        do {
+            workBrainEntries = try workBrainQueue.enqueue(id, changeID: changeID)
+            DispatchQueue.main.async { [weak self] in self?.processWorkBrain() }
+        } catch { flash("需求已保存，工作大脑登记失败") }
+    }
+
+    func toggleWorkBrainExpedite(_ id: String) {
+        guard let entry = workBrainEntries[id] else { return }
+        do {
+            workBrainEntries = try workBrainQueue.setExpedited(!entry.expedited, for: id)
+            processWorkBrain()
+        } catch { flash("加急状态保存失败") }
     }
 
     func openDemandEditor(_ kind: DemandCardEditor.Kind, item: DItem, deliveryPlan: DemandDeliveryPlan? = nil, centerIn: NSRect? = nil) {
@@ -657,6 +684,8 @@ struct DBoardRootView: View {
                         DemandListView(store: vm.demandArchives)
                     case .todos:
                         TodaySection()
+                    case .workBrain:
+                        WorkBrainPanel()
                     case .history:
                         DemandArchiveSection(store: vm.demandArchives)
                         if !vm.prevSecs.isEmpty {
@@ -977,6 +1006,16 @@ struct ItemCardView: View {
                             }
                         }
                     cardMeta
+                    if item.status != .completed, let entry = vm.workBrainEntries[item.id] {
+                        Label(entry.status, systemImage: "sparkles")
+                            .dboardFont(size: 11).foregroundStyle(.secondary)
+                    } else if !item.isIncident && (item.status == .pending || item.status == .inProgress) {
+                        Button("交给工作大脑", systemImage: "sparkles") { vm.enqueueWorkBrain(item.id) }
+                            .dboardFont(size: 11)
+                            .demandButtonStyle(WorkspaceActionStyle())
+                            .accessibilityIdentifier("work-brain-enqueue-" + item.id)
+                            .demandKeyboardID("work-brain-enqueue-" + item.id)
+                    }
                     DemandReminderView(item: item)
                     if let version = item.version {
                         Label("\(version.label) · 基于 \(version.parentID)「\(version.parentTitle)」", systemImage: "arrow.triangle.branch")
@@ -993,6 +1032,9 @@ struct ItemCardView: View {
                     HStack(spacing: 8) { ProgressView().controlSize(.small); Text("归档处理中…").dboardFont(size: 11) }
                 }
                 if expanded {
+                    if item.status != .completed, let entry = vm.workBrainEntries[item.id] {
+                        WorkBrainCard(id: item.id, entry: entry)
+                    }
                     DemandContextView(item: item)
                     cardDetails
                     IncidentResultView(item: item)

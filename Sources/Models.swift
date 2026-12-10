@@ -115,6 +115,8 @@ struct DItem {
     var handoff: DemandHandoff? = nil
     var handoffReadError: String? = nil
     var handoffNotes = ""
+    static let contactRoles = ["前端负责人", "测试负责人", "产品负责人", "后端对接人"]
+    var contacts: [String: String] = [:]
     var kind: DemandKind = .development
     var incidentClosure: IncidentClosure?
     var incidentExperienceReview: IncidentExperienceReview?
@@ -570,6 +572,13 @@ enum CacheParser {
             } catch { items[index].incidentReadError = error.localizedDescription }
             items[index].reminder = DemandReminder.read(block)
             items[index].handoffNotes = DemandHandoff.notes(block)
+            for role in DItem.contactRoles {
+                let prefix = "- **\(role)**："
+                if let line = block.first(where: { $0.hasPrefix(prefix) }) {
+                    let name = String(line.dropFirst(prefix.count)).trimmed
+                    if !name.isEmpty { items[index].contacts[role] = name }
+                }
+            }
             do { items[index].handoff = try DemandHandoff.read(block) }
             catch { items[index].handoffReadError = error.localizedDescription }
             do { items[index].releaseChecklist = try DemandReleaseChecklist.read(block) }

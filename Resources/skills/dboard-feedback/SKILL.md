@@ -62,6 +62,8 @@ D板是用户的个人工作看板。开发需求使用 Dxxx，线上排查使�
 
 正向核验必须绑定实际代码版本 `--expect-code`；代码或需求变化使旧结论失效，按实际核验更新或回退，不凭摘要重绑。用户选“无需调试页”时不建页、不撤销；`--task debug-page` 时读 [调试页规则](references/debug-page.md)，在 audi `/test-console` 增加入口并复用日志链，只试调 AI 能完成的部分。
 
+涉及前端交互且本次涉及 Facade CRUD 时，按 [网关交付](references/feedback.md#网关交付) 逐个核对受影响的接口，包括查询和已有接口的字段变更。交付总结和上线清单都列出对应的网关动作。
+
 ## 确认保存
 
 检查 JSON 的 `success`、`local_saved`、`sync`。`duplicate` 是相同事件已保存；重试保留原参数与 event-id。`unchanged` 是总览未变跳过上传；`skipped` 仅本地保存；本地已保存而同步失败时只重试 `sync`，不重加记录。

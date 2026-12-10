@@ -24,6 +24,24 @@ struct WorkspaceOverview: View {
             .padding(.horizontal, 20)
             TodaySection(compactWhenEmpty: true)
             CockpitSection()
+            let pending = vm.items.filter { item in
+                guard item.status == .pending || item.status == .inProgress,
+                      let entry = vm.workBrainEntries[item.id] else { return false }
+                return entry.message?.state == .uncertain || entry.needsReplyAttention
+                    || ((entry.message?.state == .review || entry.pendingQuestion != nil)
+                        && vm.hasCurrentWorkBrainAnalysis(item, entry: entry))
+            }
+            if !pending.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("工作大脑 · 待处理").dboardFont(size: 13, weight: .semibold)
+                    ForEach(pending, id: \.id) { item in
+                        Button("\(item.id) \(item.displayTitle)") { vm.focusItem(item.id) }
+                            .demandButtonStyle(WorkspaceActionStyle())
+                    }
+                }
+                .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                .workspaceSurface().padding(.horizontal, 20)
+            }
             OverviewDemandSection()
         }
         .padding(.top, 18).padding(.bottom, 20)

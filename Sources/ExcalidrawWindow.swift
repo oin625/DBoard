@@ -23,6 +23,11 @@ final class ExcalidrawWindowManager {
     }
     var hasUnsavedChanges: Bool { controllers.values.contains { $0.isDirty || $0.isSaving } }
 
+    func hasOpenDrawing(_ url: URL) -> Bool {
+        let canonical = url.standardizedFileURL.resolvingSymlinksInPath()
+        return controllers.values.contains { !$0.document.isUntitled && $0.document.url == canonical }
+    }
+
     func open(_ url: URL) {
         let canonical = url.standardizedFileURL.resolvingSymlinksInPath()
         if let existing = controllers.values.first(where: { !$0.document.isUntitled && $0.document.url == canonical }) { existing.show(); return }

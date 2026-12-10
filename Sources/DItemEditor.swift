@@ -16,6 +16,7 @@ struct DItemDraft: Codable, Equatable {
     var start: String
     var deadline: String
     var reqFlow: ReqFlowLink? = nil
+    var contacts: [String: String]? = nil
     var prompt: String = ""
     var version: DemandVersion? = nil
     var chatLinks: DemandChatLinks? = nil
@@ -38,6 +39,7 @@ struct DItemDraft: Codable, Equatable {
         start = it.startDate ?? ""
         deadline = it.deadline ?? ""
         reqFlow = it.reqFlow
+        contacts = it.contacts.isEmpty ? nil : it.contacts
         prompt = it.prompt
         version = it.version
         chatLinks = it.chatLinks
@@ -54,6 +56,7 @@ struct DItemDraft: Codable, Equatable {
 
     var hasUserInput: Bool {
         [name, project, desc, branch, deadline, prompt].contains { !$0.trimmed.isEmpty }
+            || contacts?.values.contains(where: { !$0.trimmed.isEmpty }) == true
             || isIncident || reqFlow != nil || version != nil || chatLinks?.isEmpty == false || priority != .p1 || status != .pending
             || start != DemandDates.today()
     }
@@ -152,7 +155,7 @@ enum DItemStore {
             return
         }
         guard !v.isEmpty else { return }
-        let order = ["项目", "分支", "需求流", "描述"]
+        let order = ["项目", "分支", "需求流"] + DItem.contactRoles + ["描述"]
         // 放在排序上排它前面的字段之后，否则紧跟标题
         var pos = 1
         for k in order.prefix(while: { $0 != key }) {
@@ -255,6 +258,10 @@ enum DItemStore {
             if d.reqFlow != o.reqFlow {
                 guard current.reqFlow == o.reqFlow else { return false }
                 setField(&block, key: "需求流", value: d.reqFlow?.markdown ?? "")
+            }
+            for role in DItem.contactRoles where d.contacts?[role] != o.contacts?[role] {
+                guard current.contacts?[role] == o.contacts?[role] else { return false }
+                setField(&block, key: role, value: (d.contacts?[role] ?? "").components(separatedBy: .newlines).joined(separator: " "))
             }
             if d.chatLinks != o.chatLinks {
                 do {
@@ -400,6 +407,9 @@ enum DItemStore {
         if let link = d.reqFlow {
             guard link.isValid else { return false }
             block.append("- **需求流**：\(link.markdown)")
+        }
+        for role in DItem.contactRoles {
+            setField(&block, key: role, value: (d.contacts?[role] ?? "").components(separatedBy: .newlines).joined(separator: " "))
         }
         setField(&block, key: "描述", value: d.desc.trimmed.isEmpty ? "（待补充）" : d.desc.trimmed)
         DemandPrompt.set(&block, value: d.prompt)
@@ -566,6 +576,9 @@ extension DBoardViewModel {
         if completing { draft.status = original.status }
         markSelfWrite()
         guard afterWrite(DItemStore.save(draft, original: original), fail: "保存失败，请检查本地数据文件或刷新后重试") else { return false }
+        if !completing, workBrainEntries[d.id] != nil {
+            DispatchQueue.main.async { [weak self] in self?.processWorkBrain() }
+        }
         if completing { completeAfterEditing(d.id) }
         return true
     }
@@ -685,6 +698,9 @@ extension DBoardViewModel {
             return nil
         }
         afterWrite(true, fail: "添加变更失败", success: "变更 " + change.id + " 已添加")
+        if items.contains(where: { $0.id == id && !$0.isIncident && $0.status != .completed }) {
+            enqueueWorkBrain(id, changeID: change.id)
+        }
         return change
     }
 
@@ -718,6 +734,7 @@ extension DBoardViewModel {
         if completing { draft.status = .pending }
         markSelfWrite()
         guard afterWrite(DItemStore.create(draft), fail: "新建失败，请检查是否已关联或刷新本地数据后重试", success: "需求已创建") else { return false }
+        if !completing && !d.isIncident { enqueueWorkBrain(d.id) }
         focusItem(d.id)
         if completing { completeAfterEditing(d.id) }
         return true
@@ -898,6 +915,25 @@ struct DItemEditForm: View {
                 if !draft.isIncident || draft.reqFlow != nil {
                     Divider().padding(.horizontal, 14)
                     requirementLink.padding(14)
+                }
+                if !draft.isIncident {
+                    Divider().padding(.horizontal, 14)
+                    DisclosureGroup {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(DItem.contactRoles, id: \.self) { role in
+                                HStack {
+                                    fieldLabel(role)
+                                    TextField("姓名（选填）", text: Binding(get: { draft.contacts?[role] ?? "" }, set: { name in
+                                        var contacts = draft.contacts ?? [:]
+                                        contacts[role] = name.isEmpty ? nil : name
+                                        draft.contacts = contacts.isEmpty ? nil : contacts
+                                    }))
+                                }
+                            }
+                        }.padding(.top, 10)
+                    } label: {
+                        sectionLabel("对接人", symbol: "person.2", detail: draft.contacts.map { "已填 \($0.count) 项" } ?? "可选")
+                    }.padding(14)
                 }
                 if chatPrivacy.enabled {
                     Divider().padding(.horizontal, 14)
