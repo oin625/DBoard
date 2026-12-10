@@ -1,0 +1,66 @@
+Resources/skills/dboard-feedback/SKILL.md
+  h_6bb6240c74d11f 65-66
+Resources/skills/dboard-feedback/references/feedback.md
+  h_6bb6240c74d11f 13-18
+Sources/DBoardApp.swift
+  h_6bb6240c74d11f 9-12,53,86-103,133-135
+Sources/DBoardView.swift
+  h_6bb6240c74d11f 119-123,166,197-219,687-688,1009-1018,1035-1037
+Sources/DItemEditor.swift
+  h_6bb6240c74d11f 19,42,59,158,262-265,411-413,579-581,701-703,737,919-937
+Sources/DemandKeyboardControls.swift
+  h_6bb6240c74d11f 71-72,80-83
+Sources/ExcalidrawWindow.swift
+  h_6bb6240c74d11f 26-30
+Sources/Models.swift
+  h_6bb6240c74d11f 118-119,575-581
+Sources/WorkBrainAutomaticPreflight.swift
+  h_6bb6240c74d11f 1-113
+Sources/WorkBrainCard.swift
+  h_6bb6240c74d11f 1-237
+Sources/WorkBrainCoordinator.swift
+  h_6bb6240c74d11f 1-932
+Sources/WorkBrainDeliveryAction.swift
+  h_6bb6240c74d11f 1-72
+Sources/WorkBrainDeliveryStatus.swift
+  h_6bb6240c74d11f 1-110
+Sources/WorkBrainDemandContext.swift
+  h_6bb6240c74d11f 1-57
+Sources/WorkBrainFrontendDelivery.swift
+  h_6bb6240c74d11f 1-118
+Sources/WorkBrainGatewayDelivery.swift
+  h_6bb6240c74d11f 1-177
+Sources/WorkBrainPanel.swift
+  h_6bb6240c74d11f 1-542
+Sources/WorkBrainPreflight.swift
+  h_6bb6240c74d11f 1-181
+Sources/WorkBrainQueue.swift
+  h_6bb6240c74d11f 1-404
+Sources/WorkBrainRuntime.swift
+  h_6bb6240c74d11f 1-502
+Sources/WorkBrainTechnicalDrawing.swift
+  h_6bb6240c74d11f 1-102
+Sources/WorkBrainWorkspace.swift
+  h_6bb6240c74d11f 1-70
+Sources/WorkspaceOverview.swift
+  h_6bb6240c74d11f 27-44
+Sources/WorkspacePreferences.swift
+  h_6bb6240c74d11f 32,39,48
+Tests/DemandCompletionVisibilityTests.swift
+  h_6bb6240c74d11f 132-136
+Tests/WorkBrainQueueTests.swift
+  h_6bb6240c74d11f 1-845
+Tools/ExcalidrawEditor/editor.jsx
+  h_6bb6240c74d11f 53-71,89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d0c604c8f8eed7a574d7f0b5eef69fbcbb94e594",
+  "prompts": {},
+  "humans": {
+    "h_6bb6240c74d11f": {
+      "author": "zhouzihan <zzh02513336@taobao.com>"
+    }
+  }
+}
