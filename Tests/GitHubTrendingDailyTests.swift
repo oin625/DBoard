@@ -71,7 +71,7 @@ final class GitHubTrendingDailyTests: XCTestCase {
     }
 
     @MainActor
-    func testDailyRoundPreparesAllTabsDeduplicatesIntroductionsAndSurvivesRelaunch() async throws {
+    func testDailyRefreshFetchesRankingsWithoutSummarizingAndSurvivesRelaunch() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("github.json")
@@ -87,7 +87,7 @@ final class GitHubTrendingDailyTests: XCTestCase {
         var fetched = await probe.fetched
         var summarized = await probe.summarized
         XCTAssertEqual(fetched, [.weekly, .daily, .monthly])
-        XCTAssertEqual(summarized, ["team/shared"])
+        XCTAssertTrue(summarized.isEmpty, "The automatic round must not spend model quota")
         for period in GitHubTrendingPeriod.allCases {
             XCTAssertEqual(cache.snapshot(period)?.period, period)
             XCTAssertFalse(cache.needsDailyUpdate(period, at: clock.read()))
@@ -111,7 +111,12 @@ final class GitHubTrendingDailyTests: XCTestCase {
         fetched = await probe.fetched
         summarized = await probe.summarized
         XCTAssertEqual(fetched.count, 6)
-        XCTAssertEqual(summarized, ["team/shared"], "Unchanged descriptions reuse their Chinese introduction tomorrow")
+        XCTAssertTrue(summarized.isEmpty, "A new calendar day must not trigger translation")
+
+        relaunched.refresh(.weekly, force: true)
+        await relaunched.waitUntilFinished()
+        summarized = await probe.summarized
+        XCTAssertEqual(summarized, ["team/shared"], "An explicit refresh can still generate introductions")
     }
 
     @MainActor

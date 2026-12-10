@@ -288,6 +288,7 @@ final class GitHubTrendingDailyUpdater {
     private func drain(token: UUID) async {
         while !queue.isEmpty {
             var processed: [GitHubTrendingPeriod] = []
+            var requestedIntroductions: [GitHubTrendingPeriod] = []
             // Fetch each queued ranking first, so all three tabs get data before translation.
             while !queue.isEmpty {
                 guard !Task.isCancelled, request == token else { return }
@@ -308,10 +309,11 @@ final class GitHubTrendingDailyUpdater {
                     }
                 }
                 processed.append(period)
+                if force { requestedIntroductions.append(period) }
             }
-            // A repository present on several lists only needs one Chinese introduction.
+            // Only an explicit refresh may spend model quota. Deduplicate across requested lists.
             var seen: Set<String> = []
-            let missing = processed.flatMap { cache.snapshot($0)?.repositories ?? [] }.filter {
+            let missing = requestedIntroductions.flatMap { cache.snapshot($0)?.repositories ?? [] }.filter {
                 !$0.originalDescription.isEmpty && !GitHubTrendingParser.containsChinese($0.originalDescription) &&
                     cache.introduction($0) == nil && seen.insert($0.name).inserted
             }
@@ -336,7 +338,7 @@ final class GitHubTrendingDailyUpdater {
             guard !Task.isCancelled, request == token else { return }
             for period in processed {
                 let rows = cache.snapshot(period)?.repositories ?? []
-                if rows.contains(where: { !$0.originalDescription.isEmpty &&
+                if requestedIntroductions.contains(period), rows.contains(where: { !$0.originalDescription.isEmpty &&
                     !GitHubTrendingParser.containsChinese($0.originalDescription) && cache.introduction($0) == nil }) {
                     cache.setError("部分中文介绍暂未更新，可手动重试。", for: period, introduction: true)
                 }
@@ -567,7 +569,7 @@ private struct GitHubTrendingCard: View {
                     }
                 } else {
                     Text(repository.originalDescription.isEmpty ? "作者暂未提供项目简介" :
-                        (summarizing ? "中文介绍整理中…" : "中文介绍暂未生成"))
+                        (summarizing ? "中文介绍整理中…" : "暂无中文介绍，可手动刷新生成"))
                         .dboardFont(size: 12).foregroundStyle(.secondary)
                         .frame(minHeight: 38, alignment: .topLeading)
                 }
