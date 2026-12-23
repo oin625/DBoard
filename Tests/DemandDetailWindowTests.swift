@@ -274,6 +274,61 @@ final class DemandDetailWindowTests: XCTestCase {
     }
 
     @MainActor
+    func testDeliveryConfirmationReturnsToVisibleResultAndKeepsPreviousReceipt() throws {
+        _ = NSApplication.shared
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = DemandDeliveryStore(url: directory.appendingPathComponent("receipts.json"))
+        let vm = DBoardViewModel(loadCache: false)
+        vm.deliveryCoordinator = DemandDeliveryCoordinator(workflow: DemandDeliveryWorkflow(store: store),
+            cacheURL: directory.appendingPathComponent("missing.md"))
+        var selected = item("D881", title: "渠道运营项目管理迭代")
+        selected.status = .inProgress
+        selected.reqFlow = ReqFlowLink(id: 42, no: "R42")
+        let link = try XCTUnwrap(selected.reqFlow)
+        let projects = ["ultra", "nczorderweb", "ycsaasmobile"].map {
+            DemandDeliveryProject(name: $0, branch: "feature/channel-project-d027-v1.0")
+        }
+        selected.technicalPlan = DemandTechnicalPlan(title: "技术方案", markdown: "交付内容",
+            projects: projects, scopeHash: selected.executionScope, codeRevision: nil,
+            updatedAt: "2026-11-09T09:00:00Z", updatedBy: "ai")
+        let plan = DemandDeliveryPlan(item: selected, link: link, projects: projects, key: "preview")
+        try store.save(DemandDeliveryReceipt(key: "old", itemID: selected.id, reqID: link.id,
+            title: "技术方案", markdown: "交付内容", documentURL: "https://alidocs.dingtalk.com/i/nodes/test", confirmed: true))
+        vm.items = [selected]
+        let controller = DemandDetailWindowController(activates: false)
+        vm.demandWindowPresenter = { controller.show($0) }
+        defer { controller.close() }
+        vm.openDemandEditor(.inspect, item: selected)
+        settle()
+        vm.openDemandEditor(.delivery, item: selected, deliveryPlan: plan)
+        settle()
+        let window = try XCTUnwrap(controller.window)
+        let root = try XCTUnwrap(window.contentView)
+        func control(_ identifier: String) -> DemandKeyboardActionView? {
+            descendants(root).compactMap { $0 as? DemandKeyboardActionView }.first { $0.keyboardIdentifier == identifier }
+        }
+        let confirm = try XCTUnwrap(control("demand-delivery-confirm"))
+        click(window, point: confirm.convert(NSPoint(x: confirm.bounds.midX, y: confirm.bounds.midY), to: nil))
+        settle()
+        XCTAssertEqual(vm.demandEditor?.section, .delivery)
+        XCTAssertEqual(vm.deliveryCoordinator.states[selected.id]?.failed, true)
+        let button = try XCTUnwrap(control("demand-development-delivery-" + selected.id))
+        XCTAssertFalse(button.visibleRect.isEmpty)
+        try snapshot(window, name: "delivery-result-error")
+        vm.deliveryCoordinator = DemandDeliveryCoordinator(workflow: DemandDeliveryWorkflow(store: store),
+            cacheURL: directory.appendingPathComponent("missing.md"))
+        vm.openDemandEditor(.delivery, item: selected, deliveryPlan: plan)
+        settle()
+        vm.openDemandEditor(.inspect, item: selected, section: .delivery)
+        settle()
+        try snapshot(window, name: "delivery-result-history")
+        vm.openDemandEditor(.inspect, item: item("D882", title: "另一条需求"))
+        XCTAssertEqual(vm.demandEditor?.section, .overview)
+    }
+
+    @MainActor
     func testDeliveryPreviewGivesLongPlanRoomAndScrollsToEnd() throws {
         _ = NSApplication.shared
         let vm = DBoardViewModel(loadCache: false)

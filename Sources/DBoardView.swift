@@ -233,7 +233,7 @@ final class DBoardViewModel: ObservableObject {
             }
             return
         }
-        if kind == .inspect { recordDemandVisit(item.id, section: section) }
+        if kind == .inspect && section != .delivery { recordDemandVisit(item.id, section: section) }
         let editor = DemandCardEditor(kind: kind, item: item, deliveryPlan: deliveryPlan, section: section)
         if let presenter = demandWindowPresenter, kind == .inspect || demandEditorInWindow {
             demandWindowCenterRect = centerIn
@@ -1260,6 +1260,7 @@ struct ItemCardView: View {
     var scrollsToWorkflow = false
     var workspaceKeyboard = false
     var showsStickyHeader = false
+    var revealDelivery = false
     @State private var detailExpanded = true
     @State private var hovered = false
     var expanded: Bool { showsStickyHeader || (isolatedExpansion ? detailExpanded : vm.expandedIDs.contains(item.id)) }
@@ -1271,7 +1272,8 @@ struct ItemCardView: View {
     var pcolor: Color { item.priority.color }
     var projC: Color { .secondary }
     var showDesc: Bool { !item.title.isEmpty && item.title != "（待补充）" && item.title != item.displayTitle }
-    var hasBranch: Bool { (item.branch?.isEmpty == false && item.branch != "待定") }
+    var branchRows: [DemandBranchRow] { DemandBranchTableData.rows(for: item) }
+    var hasBranch: Bool { !branchRows.isEmpty }
     var hasCycle: Bool { item.startDate != nil }
     var hasProgress: Bool { !item.milestones.isEmpty }
     var hasDetail: Bool { showDesc || hasBranch || hasCycle || hasProgress || !item.changes.isEmpty || item.changeReadError != nil }
@@ -1353,7 +1355,7 @@ struct ItemCardView: View {
                 }
                 if expanded {
                     if prioritizesWorkflow && !showsWorkflowBeforeSummary { workflowActions.id(WorkspaceDemandSection.workflow) }
-                    DemandContextView(item: item)
+                    DemandContextView(item: item, initiallyExpanded: revealDelivery)
                     cardDetails
                     IncidentResultView(item: item)
                     IncidentExperienceView(item: item)
@@ -1542,11 +1544,8 @@ struct ItemCardView: View {
                         else { Text(item.title).font(fm.font(14)).foregroundStyle(theme.current.textSecondary) }
                     }
                 }
-                if hasBranch, let b = item.branch {
-                    HStack(spacing: 6) {
-                        Text("分支").font(fm.font(14)).foregroundStyle(theme.current.textMuted).frame(width: 30, alignment: .leading)
-                        Text(b).font(.system(size: 11, design: .monospaced)).foregroundStyle(theme.current.accentPrimary)
-                    }
+                if hasBranch {
+                    DemandBranchTable(rows: branchRows).padding(.vertical, 3)
                 }
                 if let sd = item.startDate {
                     HStack(spacing: 6) {

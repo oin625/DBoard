@@ -36,6 +36,8 @@
 
 仓库与进度可以分开反馈：只传 `--repo` 记录仓库和分支，传 `--summary` 和可选 `--details` 追加记录（旧参数 `--progress` 等同 `--summary`）。多个仓库各自反馈；同一 Git 仓库只保留最新反馈的源开发目录与分支。预发兼容／集成和发布工作树用--repo-role integration或release另行记录，不能覆盖源开发分支；名字用途不明先核对，明确的源开发工作树使用--repo-role development。历史留在进度中。分支展示用工程名，不把多个工作目录当作多个工程。迁移、清理或切换工作目录后须回写实际仓库与分支；旧目录已不存在且确认代码移至新目录时，用 `--repo '/新目录' --replace-repo '/原记录目录'` 明确替换。仅阅读参考仓库不必反馈为开发仓库，不能把其他任务当前所在的分支当成本需求分支。CLI 不创建或切换 Git 分支；这些操作属于原开发任务。
 
+预发合并或发布推送成功后，核对实际推送目标，再用原工作树和对应的 `--repo-role integration` 或 `--repo-role release` 回写 `--target-branch <目标分支短名>`。例如 `git push origin HEAD:merge/pre` 对应 `--target-branch merge/pre`。`--branch` 校验本地分支。仅登记工作树时可省略目标，推送后须补录，即使两者同名。
+
 创建与复用的工作树按 [工作树操作](worktrees.md) 立即登记。仓库字段保留最新目录，工作树台账保留全部目录及归属，互不替代。普通 `report --repo` 自动登记使用，创建归属须用 `worktree register --created` 明确声明；普通反馈不自动清理。
 
 相同反馈重试时保留原参数和同一个 `--event-id`；不同反馈用新编号。工具会防止重复追加，不要通过改写整份 Markdown 绕过 CLI。

@@ -65,7 +65,9 @@ private struct DemandDetailWindowRoot: View {
                     if request.kind == .inspect { close() }
                     else {
                         let current = vm.items.first { $0.id == request.item.id } ?? request.item
-                        vm.openDemandEditor(.inspect, item: current, section: vm.recentDemandSection(for: current))
+                        let delivery = request.kind == .delivery || request.kind == .technicalPlan
+                        vm.openDemandEditor(.inspect, item: current,
+                                            section: delivery ? .delivery : vm.recentDemandSection(for: current))
                     }
                 })
                 .environment(\.showsDemandOrganizationActions, false)

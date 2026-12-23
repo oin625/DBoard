@@ -127,4 +127,6 @@ CLI 测试使用临时缓存和 Git 仓库，不修改用户的 D单或调用真
 
 `report --repo /源工作树 --repo-role development` 记录开发目录；`--repo-role integration|release` 单独保存环境工作树，不覆盖开发分支。用途不明确、名字含pre等的分支须明确分类。上线清单保留英文工程原名，例如“发布 saleinventory 服务”。
 
+预发合并或发布推送成功后，核对实际推送目标，再用原工作树和对应的 `--repo-role integration` 或 `--repo-role release` 回写 `--target-branch <目标分支短名>`。例如 `git push origin HEAD:merge/pre` 对应 `--target-branch merge/pre`。`--branch` 校验本地分支。仅登记工作树时可省略目标，推送后须补录，即使两者同名。
+
 `delivery preview D014` 只读预览方案和工程；用户授权提交后用 `delivery submit D014 --expect-delivery '<preview返回的delivery_revision>'`。此命令复用原生按钮的持久化工作流，需要已构建或安装DBoard；方案或代码变化时停止。同一需求复用已有文档，校验正文后更新，本地保留旧交付快照，错误分支通过交付接口更新纠正。普通接手续写或写方案不授权自动提交。

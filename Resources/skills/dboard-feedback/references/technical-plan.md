@@ -33,6 +33,8 @@ excalidraw render '<本需求目录/图源.excalidraw>' --out '<本需求目录/
 
 --repo 默认记录源开发工作树；预发兼容、集成或发布工作树使用 --repo-role integration 或 release，分开记录，不覆盖开发分支。名字含pre不必然是合并分支，必须结合来源及用途判断，不能只凭feature前缀判断。开发工作树明确时使用 --repo-role development。预发上的独有业务修复若应进入源开发分支，先确认并完成原任务授权的同步，再记录源分支；不能用改标签掩盖代码差异。
 
+确认环境分支时读取 environment_repositories 的 target_branch，branch 表示本地工作树分支。
+
 方案 projects 为本需求实际开发工程和源分支（name、branch），与D板记录逐一匹配。预发／发布分支在方案的兼容或上线说明中写明用途，不能进入开发交付工程字段。不能把参考仓库、其他需求当前分支或整个pre基线当作本需求开发范围。
 
 ## 保存

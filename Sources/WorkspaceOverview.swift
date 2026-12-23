@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 enum WorkspaceDemandSection: String {
-    case overview, workflow
+    case overview, workflow, delivery
 }
 
 struct WorkspaceDemandAction {
@@ -237,7 +237,8 @@ struct WorkspaceDemandScroll: View {
                                  prioritizesWorkflow: workspaceKeyboard || section == .workflow || workflowJump != nil,
                                  workflowBeforeSummary: workflowBeforeSummary,
                                  scrollsToWorkflow: section == .workflow || workflowJump != nil,
-                                 workspaceKeyboard: workspaceKeyboard, showsStickyHeader: isolatedExpansion)
+                                 workspaceKeyboard: workspaceKeyboard, showsStickyHeader: isolatedExpansion,
+                                 revealDelivery: section == .delivery)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, isolatedExpansion ? 0 : 12)
                         .opacity(fadesContent && !reduceMotion && !didRevealContent ? 0.76 : 1)
@@ -258,11 +259,11 @@ struct WorkspaceDemandScroll: View {
             }
             .task(id: workflowJump ?? reveal) {
                 let jumping = workflowJump != nil
-                guard jumping || (!workspaceKeyboard && (section == .workflow || reveal != nil)) else { return }
+                guard jumping || (!workspaceKeyboard && (section != .overview || reveal != nil)) else { return }
                 await Task.yield()
                 guard !Task.isCancelled else { return }
                 let target = workflowBeforeSummary ? .overview : (jumping ? .workflow : section)
-                proxy.scrollTo(target, anchor: .top)
+                proxy.scrollTo(target, anchor: target == .delivery ? .center : .top)
             }
         }
         .background {

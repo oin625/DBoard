@@ -65,6 +65,7 @@ final class DemandDeliveryTests: XCTestCase {
                 ]))
             }
             let workflow = DemandDeliveryWorkflow(store: store, services: services)
+            XCTAssertNil(try workflow.lastConfirmed(itemID: completed.id, reqID: 42))
             XCTAssertEqual(try workflow.submittedDocumentURL(for: completed).absoluteString, documentURL)
             XCTAssertEqual(requested, [42])
 
@@ -241,6 +242,8 @@ final class DemandDeliveryTests: XCTestCase {
             XCTAssertTrue(receipt.confirmed)
             XCTAssertTrue(receipt.progressRecorded)
             let restarted = DemandDeliveryWorkflow(store: DemandDeliveryStore(url: url), services: services)
+            XCTAssertEqual(try restarted.lastConfirmed(itemID: plan.item.id, reqID: plan.link.id)?.key, plan.key)
+            XCTAssertNil(try restarted.lastConfirmed(itemID: "D901", reqID: plan.link.id))
             XCTAssertTrue(try restarted.run(plan, cacheURL: cache, stillCurrent: { true }).progressRecorded)
             XCTAssertEqual(created, 1); XCTAssertEqual(submitted, 1); XCTAssertEqual(generatedCount, 1)
             let latest = try DItemStore.currentRecord(id: plan.item.id, at: cache)

@@ -6,6 +6,35 @@ struct DemandVersion: Codable, Equatable {
         let path: String
         let branch: String
         var role: String? = nil
+        var name: String? = nil
+        var gitCommonDir: String? = nil
+        var targetBranch: String? = nil
+
+        enum CodingKeys: String, CodingKey {
+            case path, branch, role, name
+            case gitCommonDir = "git_common_dir"
+            case targetBranch = "target_branch"
+        }
+
+        init(path: String, branch: String, role: String? = nil,
+             name: String? = nil, gitCommonDir: String? = nil, targetBranch: String? = nil) {
+            self.path = path
+            self.branch = branch
+            self.role = role
+            self.name = name
+            self.gitCommonDir = gitCommonDir
+            self.targetBranch = targetBranch
+        }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            path = try values.decode(String.self, forKey: .path)
+            branch = try values.decode(String.self, forKey: .branch)
+            role = try values.decodeIfPresent(String.self, forKey: .role)
+            name = try values.decodeIfPresent(String.self, forKey: .name)
+            gitCommonDir = try values.decodeIfPresent(String.self, forKey: .gitCommonDir)
+            targetBranch = try values.decodeIfPresent(String.self, forKey: .targetBranch)
+        }
     }
     let number: Int
     let parentID: String
@@ -94,7 +123,8 @@ struct DemandVersion: Codable, Equatable {
         return try rows.map {
             guard let path = $0["path"], let branch = $0["branch"], let role = $0["role"],
                   !path.isEmpty, !branch.isEmpty, ["integration", "release"].contains(role) else { throw ReadError.invalid }
-            return Repository(path: path, branch: branch, role: role)
+            return Repository(path: path, branch: branch, role: role,
+                              name: $0["name"], gitCommonDir: $0["git_common_dir"], targetBranch: $0["target_branch"])
         }
     }
 
@@ -111,7 +141,8 @@ struct DemandVersion: Codable, Equatable {
                 guard let path = repo["path"], let branch = repo["branch"], !path.isEmpty, !branch.isEmpty else {
                     throw ReadError.invalid
                 }
-                return Repository(path: path, branch: branch)
+                return Repository(path: path, branch: branch,
+                                  name: repo["name"], gitCommonDir: repo["git_common_dir"])
             }
             return repositories
         }

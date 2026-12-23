@@ -125,7 +125,8 @@ def readiness(value, item, scope_hash):
             expected = declarations(item)
             actual = projects(value["projects"])
             known = {p.get("name"): p["branch"] for p in item["repositories"]}
-            environment = {(p.get("name"), p["branch"]) for p in item.get("environment_repositories", [])}
+            environment = {(repo.get("name"), branch) for repo in item.get("environment_repositories", [])
+                           for branch in (repo["branch"], repo.get("target_branch")) if branch}
             if (not actual or sorted(expected, key=lambda p: p["name"]) != sorted(actual, key=lambda p: p["name"])
                     or any(known.get(p["name"]) != p["branch"] or (p["name"], p["branch"]) in environment for p in actual)
                     or set(known) != {p["name"] for p in actual}):

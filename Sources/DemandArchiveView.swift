@@ -286,8 +286,9 @@ struct DemandArchiveSection: View {
                     if item.isIncident { DemandSpellContentView(text: item.title) }
                     else { Text(item.title).dboardFont(size: 13).textSelection(.enabled) }
                 }
-                if let branch = item.branch, !branch.isEmpty {
-                    Text("完成时分支：" + branch).dboardFont(size: 12).foregroundStyle(.secondary).textSelection(.enabled)
+                let branchRows = DemandBranchTableData.rows(for: item)
+                if !branchRows.isEmpty {
+                    DemandBranchTable(rows: branchRows, caption: "完成时分支")
                 }
                 if let record {
                     ForEach(Array(DemandVersion.archiveNotes(record.block).enumerated()), id: \.offset) { _, note in

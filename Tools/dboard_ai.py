@@ -115,7 +115,7 @@ def feedback_metadata(block):
                 raise ValueError()
             scalar(repo["path"], "repository")
             scalar(repo["branch"], "branch")
-            for key in ("git_common_dir", "name", "role"):
+            for key in ("git_common_dir", "name", "role", "target_branch"):
                 if key in repo:
                     if not isinstance(repo[key], str):
                         raise ValueError()
@@ -1095,7 +1095,9 @@ def full_task_context(block, item, cache, change_id=None, task="continue"):
     for repository in item["repositories"]:
         text.append("开发仓库：" + repository["path"] + "；开发分支：" + repository["branch"])
     for repository in item["environment_repositories"]:
-        text.append("预发／发布仓库（不作为开发交付分支）：" + repository["path"] + "；分支：" + repository["branch"])
+        label = "发布分支" if repository.get("role") == "release" else "合并分支"
+        text.append("预发／发布仓库（不作为开发交付分支）：" + repository["path"]
+                    + "；本地工作树分支：" + repository["branch"] + "；" + label + "：" + repository.get("target_branch", "未记录"))
     plan_state = item["technical_plan_state"]
     text.extend(["## 技术方案", plan_state["reason"] or "已有与当前需求、代码和开发分支匹配的技术方案；正文按需读取。",
                  "读取方案：" + shlex.join(dboard_handoff.task_cli(item, cache) + ["plan", "read", item["id"]])])
@@ -1380,15 +1382,37 @@ def record_repository(meta, repo, replace_path=None):
 
 
 
+def verify_environment_target(repo, target):
+    scalar(target, "target branch")
+    command = ["git", "-C", repo["path"]]
+    try:
+        valid = subprocess.run(command + ["check-ref-format", "refs/heads/" + target], capture_output=True, timeout=5)
+        if valid.returncode or target.startswith("-") or target == "HEAD":
+            raise CLIError("INVALID_ARGUMENT", "请填写 origin 下的目标分支短名")
+        result = subprocess.run(command + ["merge-base", "--is-ancestor", "refs/heads/" + repo["branch"],
+                                            "refs/remotes/origin/" + target], capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        raise CLIError("GIT_FAILED", "无法核对目标分支")
+    if result.returncode:
+        raise CLIError("TARGET_BRANCH_MISMATCH", "请核对推送目标并更新 origin 远端跟踪分支，确认它包含本地环境分支提交")
+
+
 def record_environment_repository(meta, repo, role):
     # An explicitly classified environment branch never overwrites its source development branch.
     records = meta.get("environment_repositories", [])
     value = dict(repo, role=role)
-    kept = [old for old in records if not (old.get("git_common_dir") == repo["git_common_dir"]
-                                           and old["branch"] == repo["branch"])]
-    changed = value not in records
-    kept.append(value)
-    meta["environment_repositories"] = kept
+    previous = next((old for old in records if old.get("git_common_dir") == repo["git_common_dir"]
+                     and old["branch"] == repo["branch"] and old.get("role") == role), None)
+    if previous and "target_branch" in previous:
+        value.setdefault("target_branch", previous["target_branch"])
+    if previous:
+        adding_target = "target_branch" not in previous and dict(previous, target_branch=value.get("target_branch")) == value
+        changed = value != previous and not adding_target
+        records[records.index(previous)] = value
+    else:
+        changed = True
+        records.append(value)
+    meta["environment_repositories"] = records
     before = meta["repositories"]
     meta["repositories"] = [old for old in before if not (old["path"] == repo["path"]
                                or old.get("git_common_dir") == repo["git_common_dir"] and old["branch"] == repo["branch"])]
@@ -1523,7 +1547,7 @@ def report(cache, args):
     review_result = getattr(args, "review_result", None)
     release = release_request(args)
     if is_review:
-        forbidden = ("repo", "repo_role", "branch", "replace_repo", "overview", "stage", "debug_page", "debug_url", "change_impact",
+        forbidden = ("repo", "repo_role", "branch", "target_branch", "replace_repo", "overview", "stage", "debug_page", "debug_url", "change_impact",
                      "experience_decision", "experience_reason", "experience_file", "defer_verification")
         if release is not None or any(getattr(args, key, None) is not None for key in forbidden):
             raise CLIError("REVIEW_READ_ONLY", "CR只能记录审查结论和交接摘要，不能修改仓库、清单、阶段或经验")
@@ -1593,6 +1617,9 @@ def report(cache, args):
         raise CLIError("INVALID_ARGUMENT", "--repo-role requires --repo")
     if args.branch and not args.repo:
         raise CLIError("INVALID_ARGUMENT", "--branch requires --repo")
+    target = getattr(args, "target_branch", None)
+    if target is not None and getattr(args, "repo_role", None) not in ("integration", "release"):
+        raise CLIError("INVALID_ARGUMENT", "--target-branch requires --repo-role integration or release")
     if args.progress is not None and handoff_input is None and not is_review:
         raise CLIError("HANDOFF_REQUIRED", "有新进展时，须同时用--handoff-file更新四段交接摘要；先读取context/history")
     if decision == "compact" and handoff_input is None:
@@ -1607,6 +1634,8 @@ def report(cache, args):
         request.update(task="code-review", review_result=review_result, expect_code=expect_code)
     if getattr(args, "repo_role", None):
         request["repo_role"] = args.repo_role
+    if target is not None:
+        request["target_branch"] = target
     if replace_path is not None:
         request["replace_repo"] = replace_path
     if stage is not None:
@@ -1677,6 +1706,9 @@ def report(cache, args):
         if args.repo:
             role = getattr(args, "repo_role", None) or "development"
             repo = git_repository(args.repo, args.branch, getattr(args, "repo_role", None))
+            if target is not None:
+                verify_environment_target(repo, target)
+                repo["target_branch"] = target
             previous_development = list(meta["repositories"])
             repo_changed = (record_repository(meta, repo, replace_path) if role == "development"
                             else record_environment_repository(meta, repo, role))
@@ -1684,7 +1716,8 @@ def report(cache, args):
                 set_field(block, "分支", branch_declaration(meta["repositories"]))
             if repo_changed:
                 append_progress(block, "已更新开发仓库与分支。" if role == "development" else "已更新预发／发布分支。",
-                                "用途：{}；仓库：{}；分支：{}".format(role, repo["path"], repo["branch"]))
+                                "用途：{}；仓库：{}；分支：{}".format(role, repo["path"], repo["branch"])
+                                + ("；目标分支：" + target if target else ""))
         verification = dict(current, repositories=meta["repositories"])
         update_execution(block, verification, args)
         release_result = update_release_checklist(block, release)
@@ -1934,6 +1967,7 @@ def main(argv=None):
     update.add_argument("--replace-repo", help="Explicitly replace an old recorded working directory after relocation; requires --repo")
     update.add_argument("--branch", help="Optional assertion of the actual current branch")
     update.add_argument("--repo-role", choices=("development", "integration", "release"), help="Repository purpose; environment branches are recorded separately and never replace development branches")
+    update.add_argument("--target-branch", help="已核实的 origin 合并或发布目标分支短名，本地工作树仍用 --branch")
     update.add_argument("--summary", "--progress", dest="progress",
                         help="One-sentence summary, at most 120 characters; --progress remains an alias")
     update.add_argument("--details", help="Optional local-only progress details")

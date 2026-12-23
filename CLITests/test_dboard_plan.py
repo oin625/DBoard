@@ -118,6 +118,32 @@ class TechnicalPlanTests(unittest.TestCase):
         self.assertEqual(self.save(ok=False)["error"]["code"], "DEVELOPMENT_BRANCH_MISMATCH")
 
 
+    def test_environment_target_persists_independently_of_worktree_and_reflog(self):
+        environment = self.root / "integration"
+        self.git("worktree", "add", "-b", "feature/local-pre", str(environment))
+        self.git("update-ref", "refs/remotes/origin/merge/pre", "HEAD")
+        def record(*extra, ok=True):
+            return self.run_cli("report", "D900", *self.flags(), "--repo", str(environment),
+                                "--repo-role", "integration", "--compression-decision", "skip",
+                                "--compression-reason", "登记预发目标", "--no-sync", *extra, ok=ok)
+        record()
+        before = self.show()
+        error = record("--target-branch", "unknown", ok=False)
+        self.assertEqual(error["error"]["code"], "TARGET_BRANCH_MISMATCH")
+        self.assertEqual(self.show()["revision"], before["revision"])
+        record("--target-branch", "merge/pre", "--event-id", "target")
+        record()
+        self.git("worktree", "remove", str(environment))
+        self.git("update-ref", "-d", "refs/remotes/origin/merge/pre")
+        item = self.run_cli("context", "D900", "--full")
+        self.assertIn("合并分支：merge/pre", item["context"])
+        saved = item["item"]["environment_repositories"][0]
+        self.assertEqual(saved["target_branch"], "merge/pre")
+        self.assertEqual(saved["branch"], "feature/local-pre")
+        after = self.show()
+        self.assertEqual(after["repositories"], before["repositories"])
+        self.assertEqual(after["history_records"], before["history_records"])
+
     def test_progress_append_keeps_blank_lines_inside_original_details(self):
         block = ["### D900【service】测试 #进行中", "- **进度**：",
                  "    - 11.9: 原记录", "        明细：", "        第一段", "        ", "        第二段",

@@ -24,6 +24,17 @@ struct DemandDeliveryProject: Codable, Equatable {
         return path.contains("/") ? URL(fileURLWithPath: path).lastPathComponent : path
     }
 
+    static func repositoryName(_ repository: DemandVersion.Repository) -> String {
+        if let name = repository.name?.trimmed, !name.isEmpty { return name }
+        if let common = repository.gitCommonDir?.trimmed, !common.isEmpty {
+            let directory = URL(fileURLWithPath: common)
+            return directory.lastPathComponent == ".git"
+                ? directory.deletingLastPathComponent().lastPathComponent
+                : directory.deletingPathExtension().lastPathComponent
+        }
+        return name(repository.path)
+    }
+
     static func validName(_ value: String) -> Bool {
         !value.isEmpty && !["待定", "待补充", "（待补充）"].contains(value)
             && value.range(of: #"^[A-Za-z0-9_.-]+$"#, options: .regularExpression) != nil
@@ -150,7 +161,9 @@ struct DemandDeliveryPlan {
         }
         guard Set(document.projects.map(\.declaration)) == Set(projects.map(\.declaration)),
               !projects.contains(where: { project in item.environmentRepositories.contains {
-                  $0.branch == project.branch && (try? repositoryName($0.path)) == project.name
+                  ($0.branch == project.branch || $0.targetBranch == project.branch) &&
+                  ((try? repositoryName($0.path)) == project.name ||
+                   DemandDeliveryProject.repositoryName($0) == project.name)
               } }) else {
             throw DemandDeliveryError.message("方案中的开发分支与当前记录不一致，或使用了预发／发布分支，请先核对。")
         }
@@ -206,6 +219,7 @@ struct DemandDeliveryReceipt: Codable {
     var previousDocumentMarkdown: String? = nil
     var previousDocumentTitle: String? = nil
     var images: [String: DemandDeliveryImage]? = nil
+    var verifiedAt: Date? = nil
 
     var publishedMarkdown: String {
         DemandDeliveryDocumentVerification.replacingImages(in: markdown,
@@ -301,6 +315,12 @@ final class DemandDeliveryWorkflow {
         try? store.withLock { try store.read()[key]?.documentURL }
     }
 
+    func lastConfirmed(itemID: String, reqID: Int) throws -> DemandDeliveryReceipt? {
+        try store.read().values
+            .filter { $0.confirmed && $0.itemID == itemID && $0.reqID == reqID }
+            .max { ($0.verifiedAt ?? .distantPast, $0.key) < ($1.verifiedAt ?? .distantPast, $1.key) }
+    }
+
     func submittedDocumentURL(for item: DItem) throws -> URL {
         guard !item.isIncident, let link = item.reqFlow, link.isValid else {
             throw DemandDeliveryError.message("该需求尚未关联需求流。")
@@ -379,7 +399,7 @@ final class DemandDeliveryWorkflow {
             }
         }
         let previous = records.values.filter { $0.itemID == plan.item.id && $0.reqID == plan.link.id && $0.confirmed && $0.documentURL != nil }
-            .sorted { $0.title < $1.title }.last
+            .max { ($0.verifiedAt ?? .distantPast, $0.title) < ($1.verifiedAt ?? .distantPast, $1.title) }
         var receipt = records[plan.key] ?? DemandDeliveryReceipt(key: plan.key, itemID: plan.item.id,
             reqID: plan.link.id, title: "\(plan.link.no)-\(plan.item.id) \(plan.item.technicalPlan?.title ?? plan.item.displayTitle + " · 技术方案")",
             markdown: "", documentURL: previous?.documentURL, previousDocumentMarkdown: previous?.publishedMarkdown,
@@ -438,6 +458,7 @@ final class DemandDeliveryWorkflow {
         }
         receipt.previousDocumentMarkdown = nil
         receipt.previousDocumentTitle = nil
+        receipt.verifiedAt = Date()
         try store.save(receipt)
         if repairOnly { return receipt }
         let remote = try services.listDeliverables(plan.link.id)
@@ -535,6 +556,7 @@ struct DemandDeliveryState {
     var message = ""
     var failed = false
     var documentURL: String?
+    var confirmedReqID: Int?
 }
 
 final class DemandDeliveryCoordinator: ObservableObject {
@@ -599,13 +621,14 @@ final class DemandDeliveryCoordinator: ObservableObject {
                 let message = receipt.progressRecorded ? "开发交付物已提交" : "开发交付物已提交，本地进度未保存，请刷新核对"
                 DispatchQueue.main.async {
                     self.states[id] = DemandDeliveryState(message: message, failed: !receipt.progressRecorded,
-                        documentURL: receipt.documentURL)
+                        documentURL: receipt.documentURL, confirmedReqID: receipt.reqID)
                     refresh(plan.link.id)
                 }
             } catch {
                 let documentURL = key.flatMap { self.workflow.savedDocumentURL(for: $0) }
                 DispatchQueue.main.async {
-                    self.states[id] = DemandDeliveryState(message: error.localizedDescription, failed: true, documentURL: documentURL)
+                    self.states[id] = DemandDeliveryState(message: "本次提交未确认：" + error.localizedDescription,
+                                                          failed: true, documentURL: documentURL)
                 }
             }
         }
@@ -616,27 +639,58 @@ struct DemandDeliveryAction: View {
     @EnvironmentObject private var vm: DBoardViewModel
     let item: DItem
     @ObservedObject var coordinator: DemandDeliveryCoordinator
-    let refresh: (Int) -> Void
-    private var state: DemandDeliveryState { coordinator.states[item.id] ?? DemandDeliveryState() }
+    @State private var previous: DemandDeliveryReceipt?
+    @State private var historyError: String?
+    private var state: DemandDeliveryState {
+        guard let state = coordinator.states[item.id],
+              state.confirmedReqID == nil || state.confirmedReqID == item.reqFlow?.id else { return DemandDeliveryState() }
+        return state
+    }
+    private var submitted: Bool {
+        state.confirmedReqID != nil || previous != nil
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             DemandTechnicalPlanSection(item: item, cacheURL: coordinator.cacheURL)
             HStack {
-                Button(state.running ? state.message : "提交开发交付", systemImage: "square.and.arrow.up") {
+                Button(state.running ? state.message : (submitted ? "再次提交" : "提交开发交付"),
+                       systemImage: submitted ? "arrow.clockwise" : "square.and.arrow.up") {
                     coordinator.prepare(id: item.id) { plan in
                         if let plan { vm.openDemandEditor(.delivery, item: plan.item, deliveryPlan: plan) }
                     }
                 }
-                .controlSize(.small).disabled(state.running)
+                .demandButtonStyle(.bordered).controlSize(.small).disabled(state.running)
                 .accessibilityIdentifier("demand-development-delivery-" + item.id).demandKeyboardID("demand-development-delivery-" + item.id)
+                if submitted && !state.running {
+                    if state.failed && state.confirmedReqID == nil {
+                        Label("此前已提交", systemImage: "clock.arrow.circlepath")
+                            .dboardFont(size: 11).foregroundStyle(.secondary)
+                    } else {
+                        Label(state.confirmedReqID != nil ? "已提交" : "已有提交记录", systemImage: "checkmark.circle.fill")
+                            .dboardFont(size: 11, weight: .medium).foregroundStyle(.green)
+                    }
+                }
                 Spacer()
-                if let url = state.documentURL, let target = URL(string: url) {
+                if let url = state.documentURL ?? previous?.documentURL, let target = URL(string: url) {
                     Link("查看技术方案", destination: target).dboardFont(size: 11)
                 }
             }
-            if !state.running && !state.message.isEmpty {
-                Text(state.message).dboardFont(size: 11).foregroundStyle(state.failed ? Color.orange : Color.secondary)
+            if !state.running, let error = state.failed ? state.message : historyError {
+                Text(error).dboardFont(size: 11).foregroundStyle(.orange)
                     .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .task(id: state.running) {
+            guard !state.running, let reqID = item.reqFlow?.id else { return }
+            let result = await Task.detached(priority: .utility) { [workflow = coordinator.workflow, id = item.id] in
+                Result { try workflow.lastConfirmed(itemID: id, reqID: reqID) }
+            }.value
+            guard !Task.isCancelled else { return }
+            do {
+                previous = try result.get()
+                historyError = nil
+            } catch {
+                historyError = error.localizedDescription
             }
         }
     }

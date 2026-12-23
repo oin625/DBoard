@@ -85,7 +85,13 @@ struct DemandFilterBar: View {
 struct DemandContextView: View {
     @EnvironmentObject var vm: DBoardViewModel
     let item: DItem
-    @State private var expanded = false
+    @State private var expanded: Bool
+
+    init(item: DItem, initiallyExpanded: Bool = false) {
+        self.item = item
+        _expanded = State(initialValue: initiallyExpanded)
+    }
+
     var body: some View {
         if let link = item.reqFlow {
             // 正式编号、状态和打开入口已在卡片头部展示，这里只补充来源时间与工程声明
@@ -115,11 +121,9 @@ struct DemandContextView: View {
                         loading: vm.reqFlow.deliverableLoading.contains(link.id),
                         error: vm.reqFlow.deliverableReadErrors[link.id],
                         refresh: { vm.reqFlow.loadDeliverableStatus(reqId: link.id, force: true) })
-                    DemandDeliveryAction(item: item, coordinator: vm.deliveryCoordinator, refresh: { reqID in
-                        vm.reload()
-                        if vm.deliveryCoordinator.states[item.id]?.failed != true { vm.scheduleSync() }
-                        vm.reqFlow.loadDeliverableStatus(reqId: reqID, force: true)
-                    })
+                    DemandDeliveryAction(item: item, coordinator: vm.deliveryCoordinator)
+                        .id(item.id + "-" + String(link.id))
+                        .id(WorkspaceDemandSection.delivery)
                     Text("仅展示开发交付的工程声明；工程不等于发布应用")
                         .dboardFont(size: 11).foregroundStyle(.secondary)
                 }
