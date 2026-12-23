@@ -1,0 +1,105 @@
+Sources/DBoardView.swift
+  s_1c725479fd9c33::t_b83d0f00e438f2 236
+  s_1c725479fd9c33::t_7d2523841c9606 1263,1275-1276,1358,1547-1548
+Tests/DemandDetailWindowTests.swift
+  s_1c725479fd9c33::t_19b8b5ba350a57 277-302,305-319,323-330
+  s_1c725479fd9c33::t_5d2c6ae06b1544 303-304,320-322
+  s_1c725479fd9c33::t_2488f85ca9bbe5 276
+Sources/DemandDelivery.swift
+  s_1c725479fd9c33::t_116330c7bfd631 27-37
+  s_1c725479fd9c33::t_19b8b5ba350a57 657
+  s_1c725479fd9c33::t_aec9246cccd543 318-323,402,461,559,624,630-631,642-651,667-672,674,678-679,683-688
+  s_1c725479fd9c33::t_504a2062eb6684 164-165,689
+  s_1c725479fd9c33::t_f0204ebcf313af 662,664-666
+  s_1c725479fd9c33::t_51698c5b2eb7d5 166
+  s_1c725479fd9c33::t_7864b54a5f052f 656
+  s_1c725479fd9c33::t_631b3514a064cf 690-692
+  s_1c725479fd9c33::t_972a718f474d7e 222,693-695
+Sources/DemandVersion.swift
+  s_1c725479fd9c33::t_0085492e5c5162 11,16,20,26,36,127
+  s_1c725479fd9c33::t_116330c7bfd631 9-10,12-15,17-19,21-25,27-35,37,126,144-145
+Tests/DemandBranchTableTests.swift
+  s_1c725479fd9c33::t_a3b20b37acb250 183,193-198
+  s_1c725479fd9c33::t_c17930776cfb59 103,106,108,237-239
+  s_1c725479fd9c33::t_0c8391abc536b3 145,150-155,157-163,170-178
+  s_1c725479fd9c33::t_953626f632d01a 76
+  s_1c725479fd9c33::t_8620cce35cfa03 78
+  s_1c725479fd9c33::t_0085492e5c5162 23,31-33,51,71,109,156
+  s_1c725479fd9c33::t_0c67e750e6153f 146-149
+  s_1c725479fd9c33::t_140bb82e4aa764 122
+  s_1c725479fd9c33::t_9082180fec5b57 164-169,179-182,184-192,199-210,228-236
+  s_1c725479fd9c33::t_c34945a8cea6c4 1-16,21-22,27-28,30,34-50,52-70,74-75,77,79,83-84,86-102,104-105,107,110-121,123-144,211-225,242-260
+  s_1c725479fd9c33::t_1e18633260489f 226-227,240-241
+  s_1c725479fd9c33::t_116330c7bfd631 17-20,24-26,29,72-73,80-82,85
+Sources/WorkspaceOverview.swift
+  s_1c725479fd9c33::t_b83d0f00e438f2 5,240
+  s_1c725479fd9c33::t_c0b4638b5723db 241
+  s_1c725479fd9c33::t_41a2fa4afb0590 262,266
+CLITests/test_dboard_plan.py
+  s_1c725479fd9c33::t_611660544d253e 121-142,146
+  s_1c725479fd9c33::t_0a851a8677e75b 143-145
+Tools/dboard_ai.py
+  s_1c725479fd9c33::t_1391ee583b8708 118,1098-1100,1385-1392,1399
+  s_1c725479fd9c33::t_611660544d253e 1397-1398,1404-1408
+  s_e284d0be9cbf29::t_c8bee42c58a892 1393-1396,1409-1415,1550,1620-1622,1637-1638,1709-1711,1719-1720,1970
+Tests/DemandDeliveryTests.swift
+  s_1c725479fd9c33::t_19b8b5ba350a57 68,245-246
+Sources/DemandBranchTable.swift
+  s_1c725479fd9c33::t_dcaedbf048f94c 196
+  s_1c725479fd9c33::t_8aacecdea253d4 214,223
+  s_1c725479fd9c33::t_0085492e5c5162 10,24,47,92-94,141-144
+  s_1c725479fd9c33::t_c34945a8cea6c4 85-87,138,172-173,185,187,192,199,202
+  s_1c725479fd9c33::t_1e18633260489f 139
+  s_1c725479fd9c33::t_8620cce35cfa03 78-80,83-84
+  s_1c725479fd9c33::t_aed7c9a5b2e17a 1-9,11-20,22-23,25-46,48-52,69-70,73-77,88,95-137,140,149-171,174-180,184,186,188-190,193-195,197-198,200-201,203-204,229-230
+  s_1c725479fd9c33::t_6bb91855128396 66,89-91
+  s_1c725479fd9c33::t_116330c7bfd631 21,53-65,67-68,71-72,81-82,182-183,191
+  s_1c725479fd9c33::t_f274e301b26de0 145-148
+  s_1c725479fd9c33::t_307204bfb07d56 181,209
+  s_1c725479fd9c33::t_1a59e25d9aa140 205-208,210-213,215-222,224-228
+Sources/DemandFilters.swift
+  s_1c725479fd9c33::t_b83d0f00e438f2 91-94
+  s_1c725479fd9c33::t_299d545fef0048 88-90
+  s_1c725479fd9c33::t_53c1f39576c394 124-126
+Tools/dboard_plan.py
+  s_1c725479fd9c33::t_1391ee583b8708 128-129
+Sources/DemandDetailWindow.swift
+  s_1c725479fd9c33::t_b83d0f00e438f2 68-69
+  s_1c725479fd9c33::t_37a74ab079bd3d 70
+Tools/README.md
+  s_1c725479fd9c33::t_8ce44ead09680e 130-131
+README.md
+  s_e284d0be9cbf29::t_6c85037fbb6a3b 202-205
+Resources/skills/dboard-feedback/SKILL.md
+  s_e284d0be9cbf29::t_643488c1e8e1d2 78-79
+Resources/skills/dboard-feedback/references/feedback.md
+  s_e284d0be9cbf29::t_0a220aa9eea079 39-40
+Resources/skills/dboard-feedback/references/technical-plan.md
+  s_e284d0be9cbf29::t_caee2b5659a92b 36-37
+Sources/DemandArchiveView.swift
+  s_e284d0be9cbf29::t_6c9c56cb0c8c0d 289-291
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5c23479e374532d63d572ad8c883a45bb0748a77",
+  "prompts": {},
+  "sessions": {
+    "s_1c725479fd9c33": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29d27-51e2-7e72-831c-2d523315f0e1",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "zhouzihan <zzh02513336@taobao.com>"
+    },
+    "s_e284d0be9cbf29": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278a8-6494-77e3-9a89-7e057cca3577",
+        "model": "group/codex-go"
+      },
+      "human_author": "zhouzihan <zzh02513336@taobao.com>"
+    }
+  }
+}
