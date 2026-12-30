@@ -1,0 +1,24 @@
+Sources/DBoardView.swift
+  s_1fb47c8c31a17b::t_1b893eadeafe54 1388-1391
+  s_1fb47c8c31a17b::t_8ade86c3f12308 157-158
+Sources/DItemEditor.swift
+  s_1fb47c8c31a17b::t_b68d3f4314ba26 773,776-794,796-797,805
+  s_1fb47c8c31a17b::t_5918caaa1f194a 880-881,886
+  s_1fb47c8c31a17b::t_d6145b88618796 856-857,859-860
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f3c65a041101af8fe3b6fb6edd3a21b9394d654c",
+  "prompts": {},
+  "sessions": {
+    "s_1fb47c8c31a17b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0a2-5a1c-74d0-bef6-b4e7d978aff2",
+        "model": "aone-anthropic/qwen4-max"
+      },
+      "human_author": "zhouzihan <zzh02513336@taobao.com>"
+    }
+  }
+}
