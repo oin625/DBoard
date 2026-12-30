@@ -770,18 +770,39 @@ extension DBoardViewModel {
         let entry = archiveJournal.entries[fresh.id]
         let retryingArchive = entry?.original == original && entry?.state != .removed
         archivingIDs.insert(fresh.id)
+        archivingStages[fresh.id] = "正在核对代码版本与联调记录…"
         showFeedback(fresh.reqFlow.map { "正在核对 \($0.no) 的正式验收状态…" } ?? "正在核对联调记录和代码版本…")
         DispatchQueue.global(qos: .userInitiated).async {
+            // 代码指纹（本地 git）与正式验收状态（网络）互不依赖，并行核验。
+            var checked: DItem?
+            var acceptanceError: Error?
+            let group = DispatchGroup()
+            group.enter()
+            DispatchQueue.global(qos: .userInitiated).async {
+                checked = DemandCodeReviews.checked(fresh)
+                group.leave()
+            }
+            if let link = fresh.reqFlow {
+                DispatchQueue.main.async { self.archivingStages[fresh.id] = "正在核对代码版本与 \(link.no) 验收状态…" }
+                group.enter()
+                DispatchQueue.global(qos: .userInitiated).async {
+                    do { try DemandCompletionGate.verifyAcceptance(link) }
+                    catch { acceptanceError = error }
+                    group.leave()
+                }
+            }
+            group.wait()
             let result = Result {
-                let checked = DemandCodeReviews.checked(fresh)
+                if let acceptanceError { throw acceptanceError }
+                guard let checked else { throw DemandDeliveryError.message("需求状态或记录无法确认，请刷新后重试") }
                 if !retryingArchive, !checked.canConfirmCompletion {
                     throw DemandDeliveryError.message("需求状态或记录无法确认，请刷新后重试")
                 }
-                if let link = fresh.reqFlow { try DemandCompletionGate.verifyAcceptance(link) }
                 return checked
             }
             DispatchQueue.main.async {
                 self.archivingIDs.remove(fresh.id)
+                self.archivingStages.removeValue(forKey: fresh.id)
                 do {
                     let checked = try result.get()
                     guard DItemStore.blockText(id: fresh.id) == original else {
@@ -832,7 +853,11 @@ extension DBoardViewModel {
             flash("确认期间需求已变化，请刷新后重新完成"); return
         }
         if let entry = existing, entry.state == .uploaded { finishArchive(entry, keepWorkspace: keepWorkspace); return }
+        archivingIDs.insert(item.id)
+        archivingStages[item.id] = "正在复核确认后代码未变化…"
         let checked = DemandCodeReviews.checked(item)
+        archivingIDs.remove(item.id)
+        archivingStages.removeValue(forKey: item.id)
         guard checked.canConfirmCompletion else {
             flash("确认期��需求状态或记录已变化，请刷新后重试"); return
         }
@@ -852,11 +877,13 @@ extension DBoardViewModel {
                                          state: .submitted, createdAt: Date(), priority: item.priority)
         guard archiveJournal.save(entry) else { flash("无法保存归档恢复快照，未执行远端操作"); return }
         archivingIDs.insert(item.id)
-        showFeedback("正在完成 \(item.id)，请勿重复操作")
+        archivingStages[item.id] = "正在写入钉钉归档文档…"
+        showFeedback("正在写入钉钉归档，请勿重复操作")
         DispatchQueue.global(qos: .userInitiated).async {
             let error = DItemStore.pushToArchive(entry.archived)
             DispatchQueue.main.async {
                 self.archivingIDs.remove(item.id)
+                self.archivingStages.removeValue(forKey: item.id)
                 if let error { self.flash(error); return }
                 self.finishArchive(entry, keepWorkspace: keepWorkspace)
             }

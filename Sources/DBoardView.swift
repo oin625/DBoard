@@ -154,6 +154,8 @@ final class DBoardViewModel: ObservableObject {
     @Published var demandSearchRequest: UUID?
     @Published var showingKnowledge = false
     @Published var archivingIDs: Set<String> = []
+    /// 每张需求卡片的归档阶段文案；空串表示按默认「归档处理中…」显示。
+    @Published var archivingStages: [String: String] = [:]
     @Published var reminderDrafts: [String: DemandReminderDraft] = [:]
     var reminderSaveWork: [String: DispatchWorkItem] = [:]
     @Published var handoffDrafts: [String: DemandHandoffDraft] = DemandHandoffDraft.load() {
@@ -1383,7 +1385,10 @@ struct ItemCardView: View {
                     workflowActions.padding(.top, 6)
                 }
                 if vm.archivingIDs.contains(item.id) {
-                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text("归档处理中…").dboardFont(size: 11) }
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text(vm.archivingStages[item.id] ?? "归档处理中…").dboardFont(size: 11)
+                    }
                 }
                 if expanded {
                     if prioritizesWorkflow && !showsWorkflowBeforeSummary { workflowActions.id(WorkspaceDemandSection.workflow) }
