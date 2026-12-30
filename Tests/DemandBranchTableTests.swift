@@ -85,6 +85,18 @@ final class DemandBranchTableTests: XCTestCase {
         XCTAssertEqual(row.project, "ultra")
     }
 
+    func testCommaSeparatedLegacyProjectSplitsIntoPerRepositoryRows() {
+        // 历史标题【ultra,audi】用逗号分隔，不应再出现整串「ultra,audi 未记录」的假行。
+        let value = item(project: "ultra,audi",
+                         branch: "ultra:feature/d028-canal-alert-governance；audi:feature/d028-canal-alert-governance")
+        let rows = DemandBranchTableData.rows(for: value)
+        XCTAssertEqual(rows.map(\.project), ["ultra", "audi"])
+        XCTAssertEqual(rows.map(\.development),
+                       ["feature/d028-canal-alert-governance", "feature/d028-canal-alert-governance"])
+        XCTAssertEqual(DemandRepositoryEntries.parse("ultra，audi；canary,tesla"),
+                       ["ultra", "audi", "canary", "tesla"])
+    }
+
     @MainActor
     func testRealDoubleClickCopiesOnlyTheCompleteBranchToAnIsolatedPasteboard() throws {
         let value = try environmentFixture()

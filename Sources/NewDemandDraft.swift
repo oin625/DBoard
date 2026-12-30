@@ -4,7 +4,8 @@ import Foundation
 enum DemandRepositoryEntries {
     static func parse(_ value: String) -> [String] {
         var seen = Set<String>()
-        return value.components(separatedBy: CharacterSet(charactersIn: "\n\r;；"))
+        // 标题【ultra,audi】等历史写法用逗号分隔工程，与编辑器保存的「；」等价。
+        return value.components(separatedBy: CharacterSet(charactersIn: "\n\r;；,，"))
             .map { $0.trimmed }
             .filter { !$0.isEmpty && seen.insert($0).inserted }
     }
