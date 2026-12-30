@@ -184,6 +184,26 @@ struct DemandIntegrationControls: View {
                     ("进入人工联调后，可以记录问题或确认联调通过。", "开始人工联调")
                 }
                 Text(entry.hint).foregroundStyle(.secondary)
+                if item.demandPhase == .changeReview, !item.changes.isEmpty {
+                    DisclosureGroup("待核对的追加变更 · \(item.changes.count) 条") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(item.changes.reversed()) { change in
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack(spacing: 8) {
+                                        Text(change.id).font(.system(size: 12, weight: .medium, design: .monospaced))
+                                        Text(change.createdAt, format: .dateTime.month().day().hour().minute())
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    DemandSpellContentView(text: change.intent, fontSize: 12)
+                                }
+                                .padding(8)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 6))
+                            }
+                        }.padding(.top, 6)
+                    }
+                    .disclosureGroupStyle(DemandKeyboardDisclosureStyle())
+                }
                 Button(entry.title) { update(.confirmStarted) }
                     .demandButtonStyle(DefaultButtonStyle())
                     .workspaceKeyboardControl("integration-confirm-started-" + item.id, enabled: workspaceKeyboard)
@@ -219,8 +239,10 @@ struct DemandIntegrationControls: View {
                                 Button("确认复测通过") { update(.resolve(issue.id)) }
                             }
                         }
+                        .disclosureGroupStyle(DemandKeyboardDisclosureStyle())
                     }
                 }
+                .disclosureGroupStyle(DemandKeyboardDisclosureStyle())
             }
         }
         .dboardFont(size: 12)
