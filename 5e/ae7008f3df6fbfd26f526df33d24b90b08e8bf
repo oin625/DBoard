@@ -1,0 +1,274 @@
+Sources/ReqFlowLocal.swift
+  s_1fb47c8c31a17b::t_70af1e4cce5263 1-10,19-24,26-98
+  s_1fb47c8c31a17b::t_ec5299b8b9ee95 11-18
+  s_1fb47c8c31a17b::t_d370716bc8d38f 25
+Sources/ReqFlowEstimateView.swift
+  s_1fb47c8c31a17b::t_af0644cc0d54a0 180-185,187
+  s_1fb47c8c31a17b::t_6fb72ad376ea39 239-240
+  s_1fb47c8c31a17b::t_97c7b14f647ede 83-85,134,142
+  s_1fb47c8c31a17b::t_f40eaa65c8f0f9 92
+  s_1fb47c8c31a17b::t_7d34ab7ea24c3b 118-120
+  s_1fb47c8c31a17b::t_7f82f14c0b5cf6 23,26-27,30
+  s_1fb47c8c31a17b::t_fd7de9b2aea98c 42-55,57-64,71,74-75,87-89,145-151,153,155-161,163
+  s_1fb47c8c31a17b::t_9066e705d99e08 1-5,7-18,21-22,25,28-29,32-41,65,69-70,72-73,76-81,86,90-91,93-105,111-112,114-117,121-127,143-144,162,165-167,169,171-179,186,188-197,206,213-222,225-237,241-242
+  s_1fb47c8c31a17b::t_4c1572d6cb972f 152,154,164
+  s_1fb47c8c31a17b::t_35f2e03b120cff 68,82,128-129,133,136-141
+  s_1fb47c8c31a17b::t_7054c65917c625 207-212,223-224,238
+  s_13e7640eff3e5f::t_90eca3d4b1ee32 6,19-20,24,31,66-67,106-110,113,135,170,198-205
+  s_1fb47c8c31a17b::t_64bf9e3b4bcf91 130-132
+  s_1fb47c8c31a17b::t_0fe3cadd5d4cb8 168
+  s_1fb47c8c31a17b::t_b7dd6059631547 56
+Sources/DemandDetailWindow.swift
+  s_e284d0be9cbf29::t_f35c7960c71c67 33
+Sources/DemandCodeReview.swift
+  s_031009a4df22bd::t_73199514c05f56 74-75
+Sources/DemandDeliveryDocumentVerification.swift
+  s_e284d0be9cbf29::t_2cd5687fa39c43 33-39,46,48-49
+  s_e284d0be9cbf29::t_e43ceace397dc4 8-17,60,86-87,113-123,125
+Sources/ProcessRunner.swift
+  s_e284d0be9cbf29::t_ac75ca412058b4 35-36,42,53,64
+Sources/ReqFlowWorkload.swift
+  s_1fb47c8c31a17b::t_aa03abb79a60fe 146-152,156-160,227-230,296
+  s_1fb47c8c31a17b::t_7eb1ef8216cd6e 136,153-155,161-165,168-179,181-226
+  s_1fb47c8c31a17b::t_12a03c24506f0e 166-167,180
+Sources/ReqFlowPendingEstimate.swift
+  s_1fb47c8c31a17b::t_84f75e3b9849be 18-19,22-23
+  s_1fb47c8c31a17b::t_74529bec962aec 20-21
+  s_1fb47c8c31a17b::t_f81620baa5a12b 203
+  s_1fb47c8c31a17b::t_24032303f99f08 120,122
+  s_1fb47c8c31a17b::t_a69b47ee62340b 354-366
+  s_1fb47c8c31a17b::t_1b99dced72184b 155-156,164
+  s_1fb47c8c31a17b::t_af91d2aeb93751 8,54-57,63-64
+  s_1fb47c8c31a17b::t_042dbff794068d 70-71
+  s_1fb47c8c31a17b::t_49690c0cc52af0 199-200
+  s_1fb47c8c31a17b::t_03255d04594ead 36
+  s_1fb47c8c31a17b::t_ab519635dbc4e0 285,287-288,351-352
+  s_1fb47c8c31a17b::t_5585b58a0e2730 126-128,130-146
+  s_1fb47c8c31a17b::t_6df3c4710e073d 161-163,170
+  s_1fb47c8c31a17b::t_9528227c36dc66 24-33
+  s_1fb47c8c31a17b::t_8b1ff68e1e956a 43
+  s_13e7640eff3e5f::t_fac78f25dd86b4 38,95,97-99,101-103,106,108,202,235,238-243,246-264,266-270,279-280,282-284,289-293,296-305,309-315,331,333-335,337-341,343-350,353,385
+  s_1fb47c8c31a17b::t_e09768bc617677 82
+  s_1fb47c8c31a17b::t_bfc67f64ea9bd8 173-189
+  s_1fb47c8c31a17b::t_b6b204b7ac07ab 39-41,48,50-52,65-69,72,110-119,121,123
+  s_1fb47c8c31a17b::t_5af7ff9144602b 151,165-169
+  s_1fb47c8c31a17b::t_5ec9b7e90926fb 231-234,236-237,271-278,281,286,332
+  s_1fb47c8c31a17b::t_ac24dabeff67af 85-90
+  s_1fb47c8c31a17b::t_96850d06c2257e 194
+  s_1fb47c8c31a17b::t_e440446d28e264 157-160,171-172
+  s_1fb47c8c31a17b::t_2f486017b096c7 125
+  s_1fb47c8c31a17b::t_eb0e7d583fb71b 15
+  s_1fb47c8c31a17b::t_ad55de2b6e67d0 1-7,9-13,16-17,34-35,44-46,53,73-74,104-105,107,190-193,195-198,201,204-230,244-245,367-384,386-387
+  s_1fb47c8c31a17b::t_8465cc3c1b8f16 59-62
+  s_1fb47c8c31a17b::t_dd75f25c979bcf 150
+  s_1fb47c8c31a17b::t_6a69331bfa8007 42,78-81
+  s_1fb47c8c31a17b::t_0bef6d895a830f 14,75,77,91-92
+  s_1fb47c8c31a17b::t_190e428d4eac4b 47,49
+  s_1fb47c8c31a17b::t_165357e413fa31 37,76
+  s_1fb47c8c31a17b::t_f71f82c639cdea 83-84,93
+  s_1fb47c8c31a17b::t_b848e4e273f746 124,129,147-149,152-154
+  s_13e7640eff3e5f::t_3058e0de151b50 58,94,96,100,109,265,294-295,306-308,316-330,336,342
+Tests/ReqFlowPendingEstimateTests.swift
+  s_1fb47c8c31a17b::t_16191a1070d9e9 57-58,65-66,72-73
+  s_1fb47c8c31a17b::t_008bf96b73338a 129-130
+  s_1fb47c8c31a17b::t_ca209458ef553f 6
+  s_1fb47c8c31a17b::t_06eb480bd95cc7 109
+  s_1fb47c8c31a17b::t_73364c521753f5 15-16,70-71,74-75
+  s_1fb47c8c31a17b::t_f09f51734f78cd 19-31
+  s_1fb47c8c31a17b::t_37736ec6a02467 86
+  s_13e7640eff3e5f::t_33ed0bf7464b08 187
+  s_1fb47c8c31a17b::t_36d8cf6b991a47 94-108,110-111
+  s_1fb47c8c31a17b::t_0f24a080339119 150
+  s_1fb47c8c31a17b::t_3d957ee4fd19c8 54-56,62-64
+  s_1fb47c8c31a17b::t_889c34b7318c56 113,126,131-135
+  s_1fb47c8c31a17b::t_94cc59143debf1 89
+  s_13e7640eff3e5f::t_522d839f9d38b2 112,163
+  s_1fb47c8c31a17b::t_bdc92777f6a182 76-79
+  s_1fb47c8c31a17b::t_ebc1eb53fba1dc 1,3-5,7-14,17-18,32-53,59-61,67-69,80-85,87-88,90-93,114-125,127-128,161,188
+  s_13e7640eff3e5f::t_e2c587a4f24f4c 162,164-186
+  s_1fb47c8c31a17b::t_ebfa016120919d 139,143-149,151-155,160
+  s_1fb47c8c31a17b::t_5007c5a44d8e35 2,136-138,140-142,156-159
+Sources/ExcalidrawWindow.swift
+  s_e284d0be9cbf29::t_f35c7960c71c67 345
+Sources/ReqFlowCompleted.swift
+  s_1fb47c8c31a17b::t_25fc585618166a 28
+  s_1fb47c8c31a17b::t_08eb42c3f2b3dc 29,49,122
+  s_1fb47c8c31a17b::t_79030d48844700 1-27,30-48,50-121,123-137
+AGENTS.md
+  s_27788338e5d605::t_9ca27321f344cf 7-9,11
+Tests/DBoardLifecycleTests.swift
+  s_27788338e5d605::t_9ca27321f344cf 1-27
+Sources/BizMapBoard.swift
+  s_1fb47c8c31a17b::t_7beb8bc1302269 149-150,152
+  s_27788338e5d605::t_9ca27321f344cf 629,1792-1793
+  s_13e7640eff3e5f::t_0be2232f190dcc 1077-1079,2442-2444
+  s_1fb47c8c31a17b::t_4c8a1e83e1ea35 1794
+Resources/skills/dboard-feedback/references/technical-plan.md
+  s_e284d0be9cbf29::t_46e94d6dfe9715 21,25,28,30
+Resources/skills/dboard-feedback/SKILL.md
+  s_e284d0be9cbf29::t_46e94d6dfe9715 27,29-30
+  s_e284d0be9cbf29::t_f423102e7ef26d 36-37,66
+Tests/DesktopWorkspaceTests.swift
+  s_1c725479fd9c33::t_65cda0b499d15e 231-232,235,238-239,243,254,257,261,264-268
+  s_1c725479fd9c33::t_284d321599cfe6 240-241,255-256,262-263,269
+  s_1c725479fd9c33::t_b36b78e25e9e62 270
+Sources/ReqFlowScoreReport.swift
+  s_1fb47c8c31a17b::t_6955f79acdc050 1-38,40-52,54-61,63-92,94-108,111-145
+  s_1fb47c8c31a17b::t_8c6ab036f37c73 39,53,62
+  s_1fb47c8c31a17b::t_a8d18f457ce5dd 93,109
+  s_1fb47c8c31a17b::t_4feb5d442c7506 110
+Tests/DemandDeliveryTests.swift
+  s_e284d0be9cbf29::t_ce5b24f4e27cc9 512
+  s_e284d0be9cbf29::t_e74f9902dec6ad 466-506
+  s_13e7640eff3e5f::t_0be2232f190dcc 5-15
+  s_e284d0be9cbf29::t_b3019ffbcc744c 507-511,513-562
+Sources/DemandDeliveryServices.swift
+  s_13e7640eff3e5f::t_0be2232f190dcc 63
+  s_e284d0be9cbf29::t_e43ceace397dc4 107-108
+  s_13e7640eff3e5f::t_afe36e229010a4 131-135,154-157,168-184
+Sources/ReqFlowSync.swift
+  s_1fb47c8c31a17b::t_8582f9146b6de5 141-142
+  s_1fb47c8c31a17b::t_f8d32c5266bf5b 64-65,68,77
+  s_1fb47c8c31a17b::t_2b7191a77bb2fb 87-93,95,104
+  s_1fb47c8c31a17b::t_0eeb2bfdfd5482 36
+  s_1fb47c8c31a17b::t_2410e90cb64059 1-16,20-28,40,46-49,51-52,56-63,66-67,69-76,78-82,94,96-99,105-116,120-133,138-140,143-150,152-153,156-157,162-163,166-167,169-179,184-192,194-204
+  s_1fb47c8c31a17b::t_6bbeb46aa2a9fa 50
+  s_1fb47c8c31a17b::t_072251121895f8 29-35,37-39
+  s_13e7640eff3e5f::t_cd20030452267b 17-19,41-45,53-55,83-86,134-137,151,155,158-161,168,180-183
+  s_1fb47c8c31a17b::t_0506b1c089d912 117-119
+  s_1fb47c8c31a17b::t_459ca8a43a9a9c 154,164-165
+  s_1fb47c8c31a17b::t_69609b6f9716b3 193
+  s_1fb47c8c31a17b::t_3a22c56f6021af 100-103
+Sources/ReqFlowHistory.swift
+  s_1fb47c8c31a17b::t_5d9d5a26907866 169,171-179
+  s_1fb47c8c31a17b::t_9db7cb97223026 100,112-122
+  s_1fb47c8c31a17b::t_2ae58eda43911b 123-133
+  s_1fb47c8c31a17b::t_f557dea61e479d 15,28,30,93-99,104-111,134-139,141-167,180,208-212,260-272,280
+  s_1fb47c8c31a17b::t_6f167edf81e83f 140
+  s_1fb47c8c31a17b::t_a6219e84883a96 101-103
+  s_1fb47c8c31a17b::t_a585a53a83ee1b 168,170
+Tests/ReqFlowHistoryTests.swift
+  s_1fb47c8c31a17b::t_5f53c9827cf968 74
+  s_1fb47c8c31a17b::t_1e9b0e955497d5 75
+  s_1fb47c8c31a17b::t_fe2ea211a91d35 61-69,71-73
+  s_1fb47c8c31a17b::t_b5365a69924186 5-20,31-58,76-77
+  s_1fb47c8c31a17b::t_3d275104ed90f4 59-60
+  s_1fb47c8c31a17b::t_4c8d9c1e4705a6 21-30
+  s_1fb47c8c31a17b::t_63de8c98efbc3f 70
+Sources/DemandDelivery.swift
+  s_e284d0be9cbf29::t_ac75ca412058b4 108-112,532,541,543-544
+  s_e284d0be9cbf29::t_0b993b51e2c749 460,542
+  s_13e7640eff3e5f::t_0be2232f190dcc 22-25
+  s_e284d0be9cbf29::t_e43ceace397dc4 526
+  s_e284d0be9cbf29::t_f35c7960c71c67 712,750
+Sources/PlanDrawing.swift
+  s_e284d0be9cbf29::t_0b993b51e2c749 71
+  s_e284d0be9cbf29::t_ac75ca412058b4 1-5,27-43,45-70,72-75
+  s_e284d0be9cbf29::t_f35c7960c71c67 6-16,19-25,44
+  s_e284d0be9cbf29::t_2cd5687fa39c43 17-18,26
+Sources/DBoardApp.swift
+  s_1fb47c8c31a17b::t_355ded1d00512a 159
+  s_0c101946f0f651::t_670d2c6c7cbbd5 179-189
+  s_1fb47c8c31a17b::t_f472bc6cc0e8a8 160
+  s_27788338e5d605::t_9ca27321f344cf 5-31,35,37-50,54-62,127-130,145,193-194,265-268,411-428
+  s_27788338e5d605::t_084e36404dc527 429
+Tests/DemandCopyResponsivenessTests.swift
+  s_031009a4df22bd::t_73199514c05f56 21-23,42-43,45,48-49,51,101
+Sources/DBoardView.swift
+  s_1c725479fd9c33::t_ed9f980b8111a4 99,149,154,792,817-819,822-824,847,851,864,874,912,914,927,936,962-976,1059-1064,1432-1434,1498,1507-1518,1521-1529
+  s_1c725479fd9c33::t_65cda0b499d15e 816,820-821,825-826
+Sources/ReqFlowTimeline.swift
+  s_1fb47c8c31a17b::t_268d27cef3c1b7 6-7
+Tests/DemandDeliveryDocumentVerificationTests.swift
+  s_e284d0be9cbf29::t_e74f9902dec6ad 60-81,154-156,160,164
+Sources/DemandTechnicalPlanView.swift
+  s_e284d0be9cbf29::t_f35c7960c71c67 6,9-13,25-73,142-145
+README.md
+  s_e284d0be9cbf29::t_6762970570caaf 40,67
+Resources/skills/dboard-feedback/references/feedback.md
+  s_e284d0be9cbf29::t_3ed88974747d02 21
+Sources/BizMapAnalysisViews.swift
+  s_e284d0be9cbf29::t_c7b91e24b623bc 1-228
+Sources/BizMapDemandAnalysis.swift
+  s_e284d0be9cbf29::t_a2edf558dfc1ba 1-212
+Sources/BizMapMaintenance.swift
+  s_e284d0be9cbf29::t_511a196015c808 1-308
+Sources/DemandArchiveView.swift
+  s_e284d0be9cbf29::t_e44be245e13e01 14-15,22-23,56,86-88,93,103,107-113,145-148,182-187,408
+Tests/BizMapMaintenanceTests.swift
+  s_e284d0be9cbf29::t_0566856ef497f3 1-220
+Tools/dboard_ai.py
+  s_e284d0be9cbf29::t_a20a0a75e135c5 334-336,1038-1041,1049-1050,1161-1166,1230-1233
+Sources/BizMapReview.swift
+  s_e284d0be9cbf29::t_be1cc325242bb9 1-75
+Sources/DemandFilters.swift
+  s_1c725479fd9c33::t_addb105ebbbdae 53-58,63-65,72,90-100
+Sources/WorkspaceOverview.swift
+  s_1c725479fd9c33::t_ad4ef6e1fcad11 214-217,226,287,298
+Tests/DemandDetailWindowTests.swift
+  s_1c725479fd9c33::t_fc12eec8926c26 70,334
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5eae7008f3df6fbfd26f526df33d24b90b08e8bf",
+  "prompts": {},
+  "sessions": {
+    "s_031009a4df22bd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278d9-7093-7e73-9f01-d3f3a1f9c4ac",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "zhouzihan <zzh02513336@taobao.com>"
+    },
+    "s_0c101946f0f651": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29c9b-851d-7c93-8b00-5db18ceb1029",
+        "model": "aone-anthropic/qwen4-max"
+      },
+      "human_author": "zhouzihan <zzh02513336@taobao.com>"
+    },
+    "s_13e7640eff3e5f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bf8c-1645-7670-9cb2-3a01f4e33e8e",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "zhouzihan <zzh02513336@taobao.com>"
+    },
+    "s_1c725479fd9c33": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29d27-51e2-7e72-831c-2d523315f0e1",
+        "model": "aone-anthropic/gpt-6.3-astra"
+      },
+      "human_author": "zhouzihan <zzh02513336@taobao.com>"
+    },
+    "s_1fb47c8c31a17b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0a2-5a1c-74d0-bef6-b4e7d978aff2",
+        "model": "aone-anthropic/qwen4-max"
+      },
+      "human_author": "zhouzihan <zzh02513336@taobao.com>"
+    },
+    "s_27788338e5d605": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a281af-bfd1-7d53-b132-d0dfc7b26493",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "zhouzihan <zzh02513336@taobao.com>"
+    },
+    "s_e284d0be9cbf29": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278a8-6494-77e3-9a89-7e057cca3577",
+        "model": "group/codex-go"
+      },
+      "human_author": "zhouzihan <zzh02513336@taobao.com>"
+    }
+  }
+}
