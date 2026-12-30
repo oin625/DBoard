@@ -82,12 +82,12 @@ final class DemandMatrixTests: XCTestCase {
         let before = try Data(contentsOf: URL(fileURLWithPath: CacheFile.path))
         let vm = DBoardViewModel(loadCache: false)
         vm.items = [
-            item("D881", .p0, status: .inProgress, title: "车点点锁券链路改造"),
+            item("P024", .p0, status: .inProgress, title: "线上高德单子门店归属问题排查"),
             item("D882", .p1, status: .inProgress, title: "高德电话线索接入养车系统"),
             item("D883", .p2, title: "核对上游接口权限"),
             item("D884", .p3, status: .suspended, title: "整理研发工具入口")
         ]
-        vm.items[0].reminder = "正在和 SAAS 联调"
+        vm.items[0].kind = .incident
         vm.items[1].reminder = "等待门店验证归因结果"
         vm.items += (885...891).map { item("D" + String($0), .p1, title: "上线配置核对和服务验收") }
         try FileManager.default.createDirectory(atPath: output, withIntermediateDirectories: true)
@@ -95,6 +95,7 @@ final class DemandMatrixTests: XCTestCase {
         defer { NSApp.appearance = previous }
         for (name, appearance, width) in [("light", NSAppearance.Name.aqua, CGFloat(940)),
                                           ("dark", .darkAqua, CGFloat(940)),
+                                          ("sidebar", .aqua, CGFloat(520)),
                                           ("compact", .aqua, CGFloat(420))] {
             NSApp.appearance = NSAppearance(named: appearance)
             let matrix = DemandMatrixView(items: DemandMatrix.openItems(vm.items))

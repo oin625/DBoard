@@ -19,6 +19,10 @@ struct DemandDeliveryProject: Codable, Equatable {
     let branch: String
     var declaration: String { name + ":" + branch }
 
+    static func deliverableDevProject(_ projects: [Self]) -> String {
+        projects.map { $0.declaration + ";" }.joined()
+    }
+
     static func name(_ value: String) -> String {
         let path = NSString(string: value.trimmed).expandingTildeInPath
         return path.contains("/") ? URL(fileURLWithPath: path).lastPathComponent : path
@@ -101,7 +105,11 @@ struct DemandDeliveryPlan {
               document.reviewReason(item: item, codeRevision: codeRevision(repositories)) == nil else {
             throw DemandDeliveryError.message("技术方案与当前需求或代码不匹配，请先让 AI 核对更新。")
         }
-        return plan
+        let root = PlanDrawing.root(cache: url, id: id)
+        let drawings = try PlanDrawing.revision(document.markdown, root: root)
+        guard !drawings.isEmpty else { return plan }
+        return Self(item: item, link: plan.link, projects: plan.projects,
+                    key: ContentRevision.hash(plan.key + "\ndrawings:" + drawings))
     }
 
     static func make(item: DItem, repositories: [DemandVersion.Repository] = [],
@@ -449,8 +457,7 @@ final class DemandDeliveryWorkflow {
                 try update(url, receipt.markdown)
             }
         }
-        let artifacts = (cacheURL ?? URL(fileURLWithPath: CacheFile.path)).deletingLastPathComponent()
-            .appendingPathComponent("dboard-artifacts").appendingPathComponent(plan.item.id)
+        let artifacts = PlanDrawing.root(cache: cacheURL ?? URL(fileURLWithPath: CacheFile.path), id: plan.item.id)
         try publishImages(in: &receipt, document: url, artifacts: artifacts, stillCurrent: stillCurrent, phase: phase)
         try services.verifyDocument(url, receipt.publishedMarkdown)
         if let oldTitle = receipt.previousDocumentTitle, oldTitle != receipt.title, let rename = services.renameDocument {
@@ -516,12 +523,13 @@ final class DemandDeliveryWorkflow {
         var unresolved = Set<String>()
         _ = DemandDeliveryDocumentVerification.mapImages(in: actual) { target in
             unresolved.insert(target)
+            unresolved.insert(DemandDeliveryDocumentVerification.exportedPath(target))
             return nil
         }
         let root = artifacts.resolvingSymlinksInPath().standardizedFileURL.path + "/"
         for path in paths where unresolved.contains(path) {
             let file = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL
-            guard file.path.hasPrefix(root), ["png", "jpg", "jpeg", "gif", "webp", "svg"].contains(file.pathExtension.lowercased()),
+            guard file.path.hasPrefix(root), ["png", "jpg", "jpeg", "gif", "webp", "svg", "excalidraw"].contains(file.pathExtension.lowercased()),
                   (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
                 throw DemandDeliveryError.message("找不到本需求目录内的可上传图片：\(file.lastPathComponent)。")
             }
@@ -530,7 +538,10 @@ final class DemandDeliveryWorkflow {
             let image: DemandDeliveryImage
             if let saved = receipt.images?[path] { image = saved }
             else {
-                image = try upload(document, file)
+                image = try PlanDrawing.withUpload(file, root: artifacts) { target in
+                    if target != file, try !stillCurrent() { throw DemandDeliveryError.message("图源或方案已变化，请重新预览。") }
+                    return try upload(document, target)
+                }
                 var uploaded = receipt.images ?? [:]
                 uploaded[path] = image
                 receipt.images = uploaded
@@ -698,6 +709,7 @@ struct DemandDeliveryAction: View {
 
 struct DemandDeliveryPreviewView: View {
     let plan: DemandDeliveryPlan
+    var cacheURL = URL(fileURLWithPath: CacheFile.path)
     let close: () -> Void
     let submit: () -> Void
     var body: some View {
@@ -735,7 +747,7 @@ struct DemandDeliveryPreviewView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("技术方案").dboardFont(size: 13, weight: .semibold)
                 ScrollView(.vertical) {
-                    DemandTechnicalPlanBody(markdown: plan.document())
+                    DemandTechnicalPlanBody(markdown: plan.document(), root: PlanDrawing.root(cache: cacheURL, id: plan.item.id))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(16)
                 }

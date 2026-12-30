@@ -71,15 +71,8 @@ extension DBoardViewModel {
         let snapshot = items.filter {
             (id == nil || $0.id == id) && DemandCodeReviews.requiresCheck($0) && $0.status != .completed
         }
-        var pending = items
-        var changed = false
-        for index in pending.indices where id == nil || pending[index].id == id {
-            if pending[index].executionCodeReview != nil {
-                pending[index].executionCodeReview = nil
-                changed = true
-            }
-        }
-        if changed { items = pending }
+        // Keep the last verdict while rechecking. Publishing nil would temporarily
+        // switch both the phase and the integration action back to development.
         codeReviewWork?.cancel()
         guard !snapshot.isEmpty else { return }
         let work = DispatchWorkItem { [weak self] in

@@ -26,7 +26,7 @@ final class WorkspaceWindowInteraction {
             keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self, let window = self.window, window.isVisible,
                       event.window === window, window.isKeyWindow, event.keyCode == 53,
-                      window.attachedSheet == nil else { return event }
+                      window.attachedSheet == nil, !DBoardImagePreview.isPresented(in: window) else { return event }
                 if let editor = window.firstResponder as? NSTextView, editor.isEditable { return event }
                 window.orderOut(nil)
                 self.onHide?()

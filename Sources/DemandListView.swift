@@ -50,6 +50,30 @@ enum DemandCompletedCatalog {
     }
 }
 
+struct DemandSectionHeading: View {
+    let title: String
+    let icon: String
+    let count: Int
+    var expanded: Bool? = nil
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon).frame(width: 18)
+            Text(title).frame(minWidth: 45, alignment: .leading)
+            Text("\(count)").dboardFont(size: 12).monospacedDigit()
+                .foregroundStyle(.secondary).frame(minWidth: 16, alignment: .trailing)
+            if let expanded {
+                Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                    .dboardFont(size: 10).foregroundStyle(.secondary).frame(width: 12)
+            }
+        }
+        .dboardFont(size: 15, weight: .semibold)
+        .fixedSize(horizontal: true, vertical: false)
+        .frame(minHeight: 28)
+        .contentShape(Rectangle())
+    }
+}
+
 struct DemandListView: View {
     @EnvironmentObject var vm: DBoardViewModel
     @EnvironmentObject private var theme: ThemeManager
@@ -69,19 +93,18 @@ struct DemandListView: View {
         let count = vm.filteredDemandCount
         let showCompleted = !completed.isEmpty || !archives.isEmpty || (isDefault && count > 0)
 
-        DemandFilterBar(store: store)
+        if let request = vm.demandSearchRequest {
+            DemandFilterBar(focusRequest: request)
+        }
         NewItemRow(embedded: true)
             .frame(maxWidth: .infinity, alignment: .trailing)
             .padding(.horizontal, 20).padding(.bottom, 10)
+            .padding(.top, vm.demandSearchRequest == nil ? 16 : 0)
         HStack {
             if isDefault && count > 0 {
                 Button { vm.workspaceInProgressExpanded.toggle() } label: {
-                    HStack(spacing: 8) {
-                        Label("进行中", systemImage: "circle.lefthalf.filled").dboardFont(size: 15, weight: .semibold)
-                        Text("\(open.count)").dboardFont(size: 12).foregroundStyle(.secondary).monospacedDigit()
-                        Image(systemName: inProgressExpanded ? "chevron.down" : "chevron.right")
-                            .dboardFont(size: 10).foregroundStyle(.secondary)
-                    }.frame(minHeight: 28).contentShape(Rectangle())
+                    DemandSectionHeading(title: "进行中", icon: "circle.lefthalf.filled", count: open.count,
+                                         expanded: inProgressExpanded)
                 }.demandButtonStyle(.plain).disabled(open.isEmpty)
                     .accessibilityLabel("\(inProgressExpanded ? "收起" : "展开")进行中，\(open.count)项")
                     .accessibilityIdentifier("in-progress-section-toggle").demandKeyboardID("in-progress-section-toggle")
@@ -108,12 +131,8 @@ struct DemandListView: View {
             }
             if isDefault && !paused.isEmpty {
                 Button { suspendedExpanded.toggle() } label: {
-                    HStack(spacing: 8) {
-                        Label("挂起", systemImage: "pause.circle").dboardHeading(size: 15)
-                        Text("\(paused.count)").dboardFont(size: 12).foregroundStyle(.secondary).monospacedDigit()
-                        Image(systemName: suspendedExpanded ? "chevron.down" : "chevron.right")
-                            .dboardFont(size: 10).foregroundStyle(.secondary)
-                    }.frame(minHeight: 28).contentShape(Rectangle())
+                    DemandSectionHeading(title: "挂起", icon: "pause.circle", count: paused.count,
+                                         expanded: suspendedExpanded)
                 }.demandButtonStyle(.plain)
                     .accessibilityLabel("\(suspendedExpanded ? "收起" : "展开")挂起需求，\(paused.count) 项")
                     .accessibilityIdentifier("suspended-section-toggle").demandKeyboardID("suspended-section-toggle")
@@ -126,7 +145,7 @@ struct DemandListView: View {
             if showCompleted {
                 DemandArchiveSection(store: store, filteredRecords: archives,
                                      currentItems: completed, embedded: true, collapsible: vm.demandFilter != .completed,
-                                     openCompleted: openCompleted)
+                                     openCompleted: openCompleted, headerLeadingInset: 4)
             }
         }
         if !showCompleted, let error = store.error, [.all, .completed].contains(vm.demandFilter) {

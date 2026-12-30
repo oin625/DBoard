@@ -50,4 +50,5 @@ if [ ! -x "$dboard_binary_path" ]; then
     echo "未找到 DBoard 构建产物: $dboard_binary_path" >&2
     exit 1
 fi
+"$dboard_binary_path" --check-reqflow-render >&2
 printf '%s\n' "$dboard_binary_path"

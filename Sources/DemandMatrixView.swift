@@ -183,6 +183,18 @@ struct DemandMatrixCard: View {
     var onOpen: ((DItem) -> Void)? = nil
     @State private var hovered = false
 
+    private func demandHeader(_ status: String, showHandle: Bool) -> some View {
+        HStack(spacing: 6) {
+            if showHandle {
+                Image(systemName: "line.3.horizontal").dboardFont(size: 9).foregroundStyle(.tertiary)
+                    .opacity(hovered ? 1 : 0.45)
+            }
+            Text(item.id).font(.system(size: 10, weight: .medium, design: .monospaced)).foregroundStyle(.secondary).fixedSize()
+            Text(status).dboardFont(size: 10, weight: .medium).lineLimit(1)
+                .foregroundStyle(item.status == .inProgress ? Color.accentColor : Color.secondary)
+        }
+    }
+
     private var interaction: DemandMatrixCardInteraction {
         DemandMatrixCardInteraction(drag: .init(id: item.id, priority: item.priority),
             session: dragging, open: open, move: { drag, destination in
@@ -195,15 +207,33 @@ struct DemandMatrixCard: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 4) {
                 HStack(spacing: 6) {
-                    Image(systemName: "line.3.horizontal").dboardFont(size: 9).foregroundStyle(.tertiary)
-                        .opacity(hovered ? 1 : 0.45)
-                    Text(item.id).font(.system(size: 10, weight: .medium, design: .monospaced)).foregroundStyle(.secondary)
-                    DemandKindBadge(item: item)
-                    Text(item.demandStatusLabel).dboardFont(size: 10, weight: .medium)
-                        .foregroundStyle(item.status == .inProgress ? Color.accentColor : Color.secondary)
-                        .lineLimit(2)
+                    if item.isIncident {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 6) {
+                                Text(item.id).font(.system(size: 10, weight: .medium, design: .monospaced)).foregroundStyle(.secondary)
+                                DemandKindBadge(item: item)
+                            }.fixedSize()
+                            Label(item.id, systemImage: "magnifyingglass")
+                                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                .foregroundStyle(.orange).fixedSize()
+                        }
+                        .help("线上排查 · \(item.id)")
+                        .accessibilityLabel("线上排查 \(item.id)")
+                        Text(item.demandStatusLabel).fixedSize().layoutPriority(1)
+                            .dboardFont(size: 10, weight: .medium)
+                            .foregroundStyle(item.status == .inProgress ? Color.accentColor : Color.secondary)
+                    } else {
+                        ViewThatFits(in: .horizontal) {
+                            demandHeader(item.demandStatusLabel, showHandle: true).fixedSize()
+                            demandHeader(item.demandPhase?.displayName ?? item.status.label, showHandle: true).fixedSize()
+                            demandHeader(item.demandPhase?.displayName ?? item.status.label, showHandle: false)
+                        }
+                        .help(item.demandStatusLabel)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(item.id) \(item.demandStatusLabel)")
+                    }
                     Spacer(minLength: 0)
-                }.frame(minHeight: 36).modifier(interaction)
+                }.frame(minHeight: 26).modifier(interaction)
                 Button { vm.copyCurrentState(item.id) } label: {
                     Image(systemName: "doc.on.doc").dboardFont(size: 11).frame(width: 24, height: 24)
                 }.demandButtonStyle(.plain).foregroundStyle(.secondary)

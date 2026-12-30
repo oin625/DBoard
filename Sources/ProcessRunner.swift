@@ -32,12 +32,14 @@ enum BusinessResponse {
 /// 后台调用。两条 pipe 同时持续排空，最多保留 1MB；退出码、超时和完整 JSON 分开判断。
 enum ProcessRunner {
     private final class Buffer {
+        let limit: Int
+        init(limit: Int = 1_048_576) { self.limit = limit }
         let lock = NSLock()
         var data = Data()
         var truncated = false
         func append(_ chunk: Data) {
             lock.lock(); defer { lock.unlock() }
-            let remaining = max(0, 1_048_576 - data.count)
+            let remaining = max(0, limit - data.count)
             if chunk.count > remaining { truncated = true }
             data.append(chunk.prefix(remaining))
         }
@@ -48,7 +50,7 @@ enum ProcessRunner {
     }
 
     static func run(_ executable: String, arguments: [String], environment: [String: String]? = nil,
-                    timeout: TimeInterval = 60, standardInput: Data? = nil) -> CommandResult {
+                    timeout: TimeInterval = 60, standardInput: Data? = nil, stdoutLimit: Int = 1_048_576) -> CommandResult {
         let process = Process(), out = Pipe(), err = Pipe()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments; process.environment = environment
@@ -59,7 +61,7 @@ enum ProcessRunner {
         process.terminationHandler = { _ in exited.signal() }
         do { try process.run() }
         catch { return CommandResult(exitCode: -1, stdout: Data(), stderr: Data(), timedOut: false, outputComplete: false) }
-        let group = DispatchGroup(), stdout = Buffer(), stderr = Buffer()
+        let group = DispatchGroup(), stdout = Buffer(limit: stdoutLimit), stderr = Buffer()
         for (handle, buffer) in [(out.fileHandleForReading, stdout), (err.fileHandleForReading, stderr)] {
             group.enter()
             DispatchQueue.global(qos: .utility).async {

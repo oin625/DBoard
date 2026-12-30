@@ -331,8 +331,9 @@ def workflow_state(block):
         ids = set()
         for issue in data["issues"]:
             issue_id = uuid.UUID(issue["id"])
-            if (issue_id in ids or type(issue["resolved"]) is not bool or not isinstance(issue["evidence"], str)
-                    or not all(isinstance(issue[key], str) and issue[key].strip() for key in ("reproduction", "expected", "actual"))):
+            fields = [issue[key] for key in ("reproduction", "expected", "actual", "evidence")]
+            if (issue_id in ids or type(issue["resolved"]) is not bool
+                    or not all(isinstance(value, str) for value in fields) or not any(value.strip() for value in fields)):
                 raise ValueError()
             ids.add(issue_id)
         return data
@@ -1034,6 +1035,10 @@ def full_task_context(block, item, cache, change_id=None, task="continue"):
                      "## 上一版本归档背景", version["background"]])
         for repo in version["repositories"]:
             text.append("上一版仓库（线索，需核对 Git）：" + repo["path"] + "；历史分支：" + repo["branch"])
+        if task in ("continue", "debug-page") and item["status"] not in ("挂起", "已完成"):
+            text.append("上一版分支只供查阅历史实现。按仓库核对 Git，确认包含所需旧版实现的起点；需要开发时，为 " + item["id"] +
+                        " 创建并登记独立开发分支（使用工作树时见 guide --topic worktrees），已有经核实的本需求独立分支则继续使用。"
+                        "不要在上一版分支开发，也不要把旧卡复制来的分支当作已核实的本轮分支；只回写本轮实际使用的开发分支。")
         text.append("## 本轮改动要求")
     prompt = assemble_prompt(raw.get("提示词", ""))
     if prompt:
@@ -1041,8 +1046,8 @@ def full_task_context(block, item, cache, change_id=None, task="continue"):
     if continue_to_debug and cache.name != "dboard-archive-cache.md":
         text.extend([
             "## 开发接手与证据要求",
-            "读完原咒言、最新进度和追加变更后，用自己的话复述：这次要改变什么业务行为、哪些已有行为必须保留、做到什么算完成。"
-            "沿真实调用入口核对受影响的调用方、数据来源和已有实现，优先复用现有逻辑。涉及旧数据、重试或状态流转时，把相关场景纳入验收。",
+            "接手后主动梳理需求：先读原咒言、需求简述、最新进度和追加变更，按需读关联 PRD 和资料。用自己的话复述这次要改变什么业务行为、哪些已有行为必须保留、做到什么算完成。"
+            "无需用户预先梳理或采纳到补充说明。沿真实调用入口核对受影响的调用方、数据来源和已有实现，优先复用现有逻辑。涉及旧数据、重试或状态流转时，把相关场景纳入验收。",
             "结论写到证据能支持的范围。对会影响实现或交付的判断，区分已确认的事实、当前推断和待验证事项，并说明依据。"
             "没搜到调用方，先说明查了哪些范围；只跑过单测，就把通过结论限定在已测用例。证据不足时，指出缺哪项证据、它会改变什么决定，优先做最小的验证。"
             "能独立推进的部分继续做。只有关键业务口径、权限或验收条件仍无法确认时，再带着选项和影响请用户决定。",
@@ -1153,9 +1158,12 @@ def full_task_context(block, item, cache, change_id=None, task="continue"):
     if open_issues:
         text.extend(["## 未解决的联调问题", "按实际证据核对复现。确认需要改代码时报告 --stage developing，修复及独立验证完成后交回联调中，由用户确认复测。业务要求变化时走追加变更。"])
         for issue in open_issues:
-            text.extend(["### " + issue["id"], "复现方式：" + issue["reproduction"],
-                         "预期结果：" + issue["expected"], "实际结果：" + issue["actual"],
-                         "截图或 traceId：" + (issue["evidence"] or "未填写")])
+            text.append("### " + issue["id"])
+            for key, label in (("reproduction", "复现方式"), ("expected", "预期结果"), ("actual", "实际结果")):
+                if issue[key].strip():
+                    text.append(label + "：" + issue[key])
+            if issue["evidence"].strip():
+                text.append(issue["evidence"])
     images = image_references("\n".join(text))
     if images:
         text.extend(["## 需求图片",
@@ -1219,6 +1227,10 @@ def task_context(block, item, cache, change_id=None, task="continue", full=False
         if result["workflow_check"]["deferred_reason"]:
             notice += "\n上轮保留的证据缺口：" + result["workflow_check"]["deferred_reason"]
         result["context"] += notice + "\n普通进度不能代替核验；证据确实不足时用 --defer-verification 明确原因并更新摘要。"
+    map_path = Path.home() / ".config/dboard/business-map.md"
+    if task == "continue" and map_path.is_file():
+        result["business_map"] = {"path": str(map_path), "when_to_read": "需求意图或业务边界不清时，结合原始描述、关联 PRD 和地图定位代码，核实现状；仅询问影响实现或验收的业务取舍。"}
+        result["context"] += "\n业务地图：" + str(map_path) + "。" + result["business_map"]["when_to_read"]
     result["chat_access"] = {"enabled": enabled}
     if not enabled:
         result["chat_access"]["instruction"] = CHAT_PRIVACY_MESSAGE

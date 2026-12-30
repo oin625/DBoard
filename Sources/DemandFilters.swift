@@ -50,17 +50,26 @@ extension DBoardViewModel {
         demandFilter = filter; demandQuery = ""; selectedID = nil
         workspaceOffsets[.demands] = nil
     }
+
+    func closeDemandSearch() {
+        demandSearchRequest = nil
+        demandQuery = ""
+        demandFilter = .all
+    }
 }
 
 struct DemandFilterBar: View {
     @EnvironmentObject var vm: DBoardViewModel
-    @ObservedObject var store: DemandArchiveStore
+    let focusRequest: UUID
+    @FocusState private var searchFocused: Bool
+
     var body: some View {
         HStack(spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").dboardFont(size: 12).foregroundStyle(.secondary)
                 TextField("搜索需求、项目或进度", text: $vm.demandQuery)
                     .dboardFont(size: 12).textFieldStyle(.plain).accessibilityLabel("搜索本地需求")
+                    .focused($searchFocused)
                 if !vm.demandQuery.isEmpty {
                     Button { vm.demandQuery = "" } label: {
                         Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
@@ -78,7 +87,17 @@ struct DemandFilterBar: View {
                     Image(systemName: "line.3.horizontal.decrease.circle").dboardFont(size: 14)
                 }.buttonStyle(DBoardPlainButtonStyle()).foregroundStyle(.secondary).accessibilityLabel("清除筛选")
             }
-        }.padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 12)
+            Button { vm.closeDemandSearch() } label: {
+                Image(systemName: "xmark").dboardFont(size: 12)
+            }.buttonStyle(DBoardPlainButtonStyle()).foregroundStyle(.secondary)
+                .accessibilityLabel("关闭搜索").help("关闭搜索（Esc）")
+        }
+        .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 12)
+        .task(id: focusRequest) {
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            searchFocused = true
+        }
     }
 }
 

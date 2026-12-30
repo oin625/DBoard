@@ -824,7 +824,7 @@ struct HooksBoardView: View {
     /// 事件的中文说明, 让人一眼知道"什么时候触发"
     private static let eventDesc: [String: String] = [
         "SessionStart": "会话开始时",
-        "UserPromptSubmit": "你每次发消息前",
+        "UserPromptSubmit": "你每次发消�����������前",
         "PreToolUse": "AI 调工具前",
         "PostToolUse": "AI 调工具后",
         "PostToolUseFailure": "工具执行失败时",
@@ -1053,11 +1053,14 @@ struct AgentsBoardView: View {
 
 struct MemoryBoardView: View {
     @ObservedObject var env: AgentEnvViewModel
+    var routesSearchByWindow = false
     @EnvironmentObject var theme: ThemeManager
     @EnvironmentObject var fm: FontManager
     @State private var expandedGroups: Set<String> = []
     @State private var legacyOpen = false
     @State private var search = ""
+    @State private var searchRequest: UUID?
+    @FocusState private var searchFocused: Bool
     /// 原地展开的记忆条目及其正文缓存 —— 点击不再跳编辑器, 就地预览
     @State private var expandedEntries: Set<UUID> = []
     @State private var contentCache: [UUID: String] = [:]
@@ -1081,15 +1084,36 @@ struct MemoryBoardView: View {
     ]
 
     var body: some View {
+        VStack(spacing: 0) {
+            if searchRequest != nil {
+                HStack {
+                    TextField("搜标题…", text: $search)
+                        .textFieldStyle(.roundedBorder).font(fm.font(11))
+                        .frame(maxWidth: 260)
+                        .pageSearchFocus($searchFocused, request: searchRequest)
+                    PageSearchCloseButton(close: closeSearch)
+                    Spacer()
+                }.padding(.horizontal, 14).padding(.top, 8)
+            }
+            memoryList
+        }
+        .pageSearchKeys(routedByWindow: routesSearchByWindow, isOpen: searchRequest != nil,
+                        open: { searchRequest = UUID() }, close: closeSearch)
+    }
+
+    private func closeSearch() {
+        searchFocused = false
+        search = ""
+        searchRequest = nil
+    }
+
+    private var memoryList: some View {
         ScrollView {
             // Lazy: 只构建滚入可视区的行 —— 全量 VStack 在 tesla(993条)展开时会一次建近千个视图
             LazyVStack(alignment: .leading, spacing: 10) {
                 contextMapPanel
                 contextGovernancePanel
                 HStack(spacing: 8) {
-                    TextField("搜标题…", text: $search)
-                        .textFieldStyle(.roundedBorder).font(fm.font(11))
-                        .frame(maxWidth: 260)
                     // 一键收起: 展开过东西才出现, 组和条目一起收
                     if !expandedGroups.isEmpty || !expandedEntries.isEmpty {
                         Button(action: {

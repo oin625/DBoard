@@ -2,6 +2,79 @@ import XCTest
 @testable import DBoard
 
 final class ReqFlowHistoryTests: XCTestCase {
+    func testCompletedDeliveryHistory() async throws {
+        let transport = Transport([
+            list: Data(#"{"success":true,"total":2,"data":[{"id":1,"currentStatus":"XQWC","devLeadName":"甲","devTeam":"甲,乙","finishTime":"2026-11-02"},{"id":2,"currentStatus":"KFZ"}]}"#.utf8),
+            "deliverable/list/1": Data(#"{"success":true,"data":{"2":[{"deliverableScore":"90"}],"3":[{"deliverableScore":"0"},{"deliverableScore":""},{"deliverableScore":null},{"deliverableScore":"71"}]}}"#.utf8)
+        ])
+        let store = ReqFlowHistoryStore { try await transport.fetch($0) }
+        let rows = try await store.completed(revision: nil)
+        XCTAssertEqual(rows.map(\.id), [1])
+        let entry = try XCTUnwrap(rows.first)
+        XCTAssertTrue(entry.matches("乙", leadOnly: false, month: "2026-11"))
+        XCTAssertFalse(entry.matches("乙", leadOnly: true, month: ""))
+        XCTAssertFalse(entry.matches("甲", leadOnly: true, month: "2026-12"))
+        let deliveries = try await store.deliveries(entry.id)
+        XCTAssertEqual(deliveries.map(\.score), ["0", nil, nil, "71"])
+    }
+
+    func testScorableIncludesDevelopedButExcludesInProgressAndClosed() async throws {
+        let transport = Transport([
+            list: Data(#"{"success":true,"total":6,"data":[{"id":1,"currentStatus":"XQWC","finishTime":"2026-11-02"},{"id":2,"currentStatus":"KFZ"},{"id":3,"currentStatus":"KFWC"},{"id":4,"currentStatus":"CSWC"},{"id":5,"currentStatus":"YQX"},{"id":6,"currentStatus":"CPYSWC"}]}"#.utf8)
+        ])
+        let store = ReqFlowHistoryStore { try await transport.fetch($0) }
+        let rows = try await store.scorable(revision: nil)
+        XCTAssertEqual(Set(rows.map(\.id)), [1, 3, 4, 6])
+        XCTAssertEqual(rows.first?.id, 1)
+    }
+
+    @MainActor func testPrivateLocalHistoryResumeAndOffline() async throws {
+        let folder = URL.cachesDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let fixture = Transport([
+            list: Data(#"{"success":true,"total":2,"data":[{"id":1,"currentStatus":"XQWC","flowLog":[{}]},{"id":2,"currentStatus":"XQWC"}]}"#.utf8),
+            "deliverable/list/1": Data(#"{"success":true,"data":{"3":[{"deliverableScore":"0"}]}}"#.utf8),
+            "deliverable/list/2": Data(#"{"success":true,"data":{"3":[{"deliverableScore":""}]}}"#.utf8)
+        ])
+        let store = ReqFlowHistoryStore { try await fixture.fetch($0) }
+        let disk = ReqFlowLocal(directory: folder)
+        let first = ReqFlowSync(disk: disk, source: store)
+        await first.sync("a")
+        XCTAssertEqual(first.scores.count, 2, first.message)
+        let file = folder.appendingPathComponent("history.sqlite")
+        let mode = try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int
+        XCTAssertEqual(mode, 0o600)
+        XCTAssertEqual(try folder.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        let offline = ReqFlowHistoryStore { _ in throw URLError(.notConnectedToInternet) }
+        let second = ReqFlowSync(disk: ReqFlowLocal(directory: folder), source: offline)
+        await second.sync("b")
+        XCTAssertEqual(second.catalog?.entries.count, 2)
+        XCTAssertNil(second.catalog?.entries.last?.flowLog)
+        XCTAssertEqual(second.scores[1]?.rows.first?.score, "0")
+        let pending = try XCTUnwrap(second.scores[2])
+        try await disk.save(.init(rows: pending.rows, checked: Date().addingTimeInterval(-90000), version: pending.version), id: 2)
+        let third = ReqFlowSync(disk: ReqFlowLocal(directory: folder), source: store)
+        await third.sync("a")
+        let paths = await fixture.paths
+        XCTAssertEqual(paths.count, 4)
+        XCTAssertEqual(paths.last, "deliverable/list/2")
+    }
+
+    func testLegacySnapshotWithoutEstimateFieldsIsDue() throws {
+        let legacyJSON = Data(#"{"rows":[{"id":9,"authorName":"甲","createTime":null,"deliverableScore":""}],"checked":0,"version":"v"}"#.utf8)
+        let legacy = try JSONDecoder().decode(ReqFlowLocal.Scores.self, from: legacyJSON)
+        XCTAssertFalse(legacy.hasEstimateFields)
+        let entry = try JSONDecoder().decode(ReqFlowHistoryStore.Entry.self, from: Data(#"{"id":1,"version":"v"}"#.utf8))
+        XCTAssertTrue(legacy.due(entry, now: Date(timeIntervalSinceReferenceDate: 10)))
+        let modern = ReqFlowLocal.Scores(rows: [.init(id: 9, authorName: "甲", createTime: nil, deliverableScore: "12")],
+                                         checked: Date(timeIntervalSinceReferenceDate: 0), version: "||||||")
+        XCTAssertTrue(modern.hasEstimateFields)
+        let reencoded = try JSONDecoder().decode(ReqFlowLocal.Scores.self, from: JSONEncoder().encode(modern))
+        XCTAssertTrue(reencoded.hasEstimateFields)
+        let scoredEntry = try JSONDecoder().decode(ReqFlowHistoryStore.Entry.self, from: Data(#"{"id":9}"#.utf8))
+        XCTAssertFalse(modern.due(scoredEntry, now: Date(timeIntervalSinceReferenceDate: 86400)))
+    }
+
     private actor Transport {
         let responses: [String: Data]
         var paths: [String] = []

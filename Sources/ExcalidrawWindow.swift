@@ -342,6 +342,7 @@ final class ExcalidrawWindowController: NSObject, NSWindowDelegate, NSToolbarDel
                 _ = try self.document.save(snapshot: snapshot.json, to: destination, expectedDestinationData: expectedData)
                 self.saveDirectory = nil
                 DrawingLibrary.shared.remember(self.document.url)
+                NotificationCenter.default.post(name: PlanDrawing.saved, object: self.document.url)
                 self.webView.callAsyncJavaScript("return window.dboardDrawing.saved(signature)", arguments: ["signature": snapshot.signature], in: nil, in: .page) { [weak self] result in
                     guard let self else { completion(false); return }
                     self.isSaving = false

@@ -47,7 +47,7 @@ struct DemandItemEditor: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(isNew ? (draft.isIncident ? "新增线上排查" : "新增需求") : (draft.isIncident ? "编辑排查" : "编辑需求"))
                         .dboardFont(size: 20, weight: .semibold)
-                    Text(isNew ? "先记下要做什么，其他信息可以稍后补充。" : "更新需求信息和关联资料。")
+                    Text(isNew ? (draft.isIncident ? "先记下问题现象，其他信息可以稍后补充。" : "先记下要做什么，创建后把自动复制的咒言发给 AI 梳理。") : "更新需求信息和关联资料。")
                         .dboardFont(size: 11).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -66,7 +66,7 @@ struct DemandItemEditor: View {
                     .padding(.horizontal, 24).padding(.top, 4).padding(.bottom, 20)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if let error = saveError ?? (isNew ? vm.newItemDraftError : nil) {
+            if let error = (isNew ? vm.newItemDraftError : nil) ?? draft.validationError ?? saveError {
                 Label(error, systemImage: "exclamationmark.circle")
                     .dboardFont(size: 12).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24).padding(.vertical, 8)

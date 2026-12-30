@@ -5,6 +5,31 @@ import Carbon.HIToolbox
 @testable import DBoard
 
 final class DemandImagesTests: XCTestCase {
+    func testPreviewFitsAndAllowsPanningOnlyWhereImageExceedsViewport() {
+        let geometry = ImagePreviewGeometry(image: CGSize(width: 1200, height: 600),
+                                            viewport: CGSize(width: 600, height: 400))
+        let drag = CGSize(width: 900, height: -900)
+        XCTAssertEqual(geometry.fitted, CGSize(width: 600, height: 300))
+        XCTAssertEqual(geometry.bounded(drag, at: 1), .zero)
+        XCTAssertEqual(geometry.bounded(drag, at: 2), CGSize(width: 300, height: -100))
+    }
+
+    @MainActor
+    func testPreviewUsesOwningWindowAndReplacesExistingOverlay() {
+        _ = NSApplication.shared
+        let frame = NSRect(x: 0, y: 0, width: 480, height: 320)
+        let owner = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
+        let other = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
+        owner.isReleasedWhenClosed = false
+        other.isReleasedWhenClosed = false
+        defer { owner.close(); other.close() }
+        let image = NSImage(size: NSSize(width: 240, height: 160))
+        DBoardImagePreview.show(image, title: "第一张", in: owner)
+        DBoardImagePreview.show(image, title: "第二张", in: owner)
+        XCTAssertEqual(owner.contentView?.subviews.compactMap { $0 as? DBoardImagePreview }.count, 1)
+        XCTAssertFalse(other.contentView?.subviews.contains { $0 is DBoardImagePreview } ?? true)
+    }
+
     private func withDirectory(_ body: (URL) throws -> Void) throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("DBoardImages-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -59,7 +84,8 @@ final class DemandImagesTests: XCTestCase {
                 styleMask: [.titled, .resizable], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             let host = NSHostingController(rootView: AnyView(
-                DemandPromptEditor(item: item, draftStore: vm.promptDraftStore, cancel: {}, imageStore: images).environmentObject(vm)))
+                DemandPromptEditor(item: item, draftStore: vm.promptDraftStore, cancel: {}, imageStore: images)
+                    .environmentObject(vm).environmentObject(ThemeManager.shared).environmentObject(FontManager.shared)))
             window.contentViewController = host
             window.orderBack(nil)
             defer { window.close() }
@@ -81,14 +107,15 @@ final class DemandImagesTests: XCTestCase {
             let reopened = DBoardViewModel(loadCache: false, promptDraftStore: DemandPromptDraftStore(url: promptFile),
                 changeDraftStore: DemandChangeDraftStore(url: changesFile))
             host.rootView = AnyView(
-                DemandPromptEditor(item: item, draftStore: reopened.promptDraftStore, cancel: {}, imageStore: images).environmentObject(reopened))
+                DemandPromptEditor(item: item, draftStore: reopened.promptDraftStore, cancel: {}, imageStore: images)
+                    .environmentObject(reopened).environmentObject(ThemeManager.shared).environmentObject(FontManager.shared))
             settle(window)
             XCTAssertEqual(DemandSpellText.markdown(try XCTUnwrap(findEditor(try XCTUnwrap(window.contentView))).attributedString()), prompt)
             host.rootView = AnyView(Color.clear)
             settle(window)
             host.rootView = AnyView(
                 DemandChangesEditor(item: item, draftStore: reopened.changeDraftStore, cancel: {}, refreshOnAppear: false, imageStore: images)
-                    .environmentObject(reopened))
+                    .environmentObject(reopened).environmentObject(ThemeManager.shared).environmentObject(FontManager.shared))
             settle(window)
             let changeEditor = try XCTUnwrap(findEditor(try XCTUnwrap(window.contentView)))
             changeEditor.insertText("新的图文变更", replacementRange: changeEditor.selectedRange())
@@ -102,7 +129,7 @@ final class DemandImagesTests: XCTestCase {
             let latest = DBoardViewModel(loadCache: false, changeDraftStore: DemandChangeDraftStore(url: changesFile))
             host.rootView = AnyView(
                 DemandChangesEditor(item: item, draftStore: latest.changeDraftStore, cancel: {}, refreshOnAppear: false, imageStore: images)
-                    .environmentObject(latest))
+                    .environmentObject(latest).environmentObject(ThemeManager.shared).environmentObject(FontManager.shared))
             settle(window)
             XCTAssertEqual(DemandSpellText.markdown(try XCTUnwrap(findEditor(try XCTUnwrap(window.contentView))).attributedString()), change)
             XCTAssertTrue(item.changes.isEmpty)

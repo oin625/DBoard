@@ -82,12 +82,20 @@ final class DemandDebuggingTests: XCTestCase {
             XCTAssertTrue(FileMutator.setStatus(id: id, newStatusRaw: ItemStatus.inProgress.rawValue, at: file))
             let issue = DemandWorkflow.Issue(id: UUID(), reproduction: "发送重复验券请求", expected: "返回原结果",
                 actual: "第二次返回未知错误", evidence: "traceId: fixture-id\n![截图](</tmp/dboard-workflow-fixture.png>)")
+            XCTAssertFalse(DemandWorkflow.Issue.note(" \n ").isValid)
+            let screenshot = DemandWorkflow.Issue.note("![截图](</tmp/only-image.png>)")
+            let note = DemandWorkflow.Issue.note("保存报错 traceId: note-id")
             XCTAssertTrue(DItemStore.updateIntegration(id: id, action: .record(issue), at: file))
+            for entry in [screenshot, note] {
+                XCTAssertTrue(DItemStore.updateIntegration(id: id, action: .record(entry), at: file))
+            }
             XCTAssertEqual(try item().demandPhase, .integrating)
             XCTAssertFalse(try XCTUnwrap(item().workflow?.issues.first).resolved)
             for options in [[], ["--full"]] {
                 let context = try cli(file, ["context", id] + options)
                 let text = try XCTUnwrap(context["context"] as? String)
+                XCTAssertTrue(text.contains(note.evidence))
+                XCTAssertTrue(text.contains(screenshot.evidence))
                 for value in [issue.reproduction, issue.expected, issue.actual, "fixture-id", "复用已有 audi 页面"] {
                     XCTAssertTrue(text.contains(value), value)
                 }

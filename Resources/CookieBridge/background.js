@@ -184,3 +184,5 @@ chrome.runtime.onInstalled.addListener(() => setTimeout(() => { push(true); push
 push(true);
 pushAudiSession();
 pushCanarySessions();
+
+importScripts("herdr.js");

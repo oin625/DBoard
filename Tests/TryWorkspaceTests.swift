@@ -141,6 +141,7 @@ final class TryWorkspaceTests: XCTestCase {
 
     @MainActor
     func testTryKeyboardKeepsTextArrowsAndCommitsBeforeEscapeBack() throws {
+        try DesktopTestAccess.requireOptIn()
         _ = NSApplication.shared
         try isolated { url in
             let store = TryStore(url: url, watching: false)
@@ -183,6 +184,7 @@ final class TryWorkspaceTests: XCTestCase {
 
     @MainActor
     func testNativeEditorKeepsCaretImagesUndoAndUserTypingDuringFeedback() throws {
+        try DesktopTestAccess.requireOptIn()
         _ = NSApplication.shared
         try isolated { url in
             let store = TryStore(url: url, watching: false)
@@ -248,6 +250,7 @@ final class TryWorkspaceTests: XCTestCase {
 
     @MainActor
     func testNativeEditorResumesSelectionAndScrollAfterReopening() throws {
+        try DesktopTestAccess.requireOptIn()
         _ = NSApplication.shared
         try isolated { url in
             let store = TryStore(url: url, watching: false)
@@ -285,6 +288,7 @@ final class TryWorkspaceTests: XCTestCase {
 
     @MainActor
     func testPersonalHomeDetailsAndMainSwitchRenderInBothAppearances() throws {
+        try DesktopTestAccess.requireOptIn()
         UserDefaults.standard.register(defaults: ["reply.enabled": false])
         _ = NSApplication.shared
         try isolated { url in

@@ -66,4 +66,14 @@ $('canary-pair').addEventListener('click', async () => {
   } finally { button.disabled = false; }
 });
 $('reload-extension').addEventListener('click', () => chrome.runtime.reload());
+
+async function herdrStatus(cmd) {
+  const state = await chrome.runtime.sendMessage({cmd});
+  $('herdr').textContent = state?.connected ? '断开 Herdr 网页' : '连接 Herdr 网页';
+}
+$('herdr').addEventListener('click', async () => {
+  await herdrStatus('herdr-toggle');
+  setTimeout(() => herdrStatus('herdr-status'), 1200);
+});
+herdrStatus('herdr-status');
 refresh();

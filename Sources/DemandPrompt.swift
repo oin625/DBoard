@@ -148,8 +148,14 @@ struct DemandPromptSections: Codable, Equatable {
 
 struct DemandPromptFields: View {
     @Binding var sections: DemandPromptSections
+    let mapTitle: String?
+    let mapLink: ReqFlowLink?
     var compact = false
     var imageStore: DemandImageStore = .shared
+
+    init(sections: Binding<DemandPromptSections>, mapTitle: String? = nil, mapLink: ReqFlowLink? = nil, compact: Bool = false, imageStore: DemandImageStore = .shared) {
+        _sections = sections; self.mapTitle = mapTitle; self.mapLink = mapLink; self.compact = compact; self.imageStore = imageStore
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -176,6 +182,9 @@ struct DemandPromptFields: View {
                     contextInput(text: $sections.supplement, title: "补充说明",
                                  placeholder: "可填相关接口、类名、文件路径或其他说明")
                 }
+            }
+            if let mapTitle {
+                BizMapIntentPanel(sections: $sections, title: mapTitle, link: mapLink)
             }
         }
     }
@@ -235,7 +244,7 @@ struct DemandPromptEditor: View {
             Text("\(item.id) · \(item.displayTitle)")
                 .dboardFont(size: 13).foregroundStyle(.secondary).lineLimit(2)
             ScrollView {
-                DemandPromptFields(sections: $session.sections, imageStore: imageStore)
+                DemandPromptFields(sections: $session.sections, mapTitle: [item.headerTitle, item.title].filter { !$0.trimmed.isEmpty && $0 != "（待补充）" }.joined(separator: "\n"), mapLink: item.reqFlow, imageStore: imageStore)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

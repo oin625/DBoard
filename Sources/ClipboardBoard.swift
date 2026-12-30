@@ -797,16 +797,22 @@ struct ClipboardBoardView: View {
     @EnvironmentObject var fm: FontManager
     var popoverMode: Bool = false
     @FocusState private var searchFocused: Bool
+    @FocusState private var listFocused: Bool
+    @State private var searchRequest: UUID?
 
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
                 header
-                searchBar
+                if searchRequest != nil { searchBar }
             }
             .background(theme.current.cardFill.opacity(theme.current.cardFillOpacity * 0.78))
             Divider().opacity(0.4)
             clipList
+                .focusable()
+                .focusEffectDisabled()
+                .focused($listFocused)
+                .onKeyPress(keys: [.upArrow, .downArrow, .return, .delete], action: handleListKey)
             Divider().opacity(0.4)
             footer
         }
@@ -818,9 +824,11 @@ struct ClipboardBoardView: View {
                 ClipSettingsOverlay { vm.showSettings = false }
             }
         }
+        .pageSearchKeys(enabled: vm.detailClip == nil && !vm.showSettings, routedByWindow: popoverMode,
+                        isOpen: searchRequest != nil, open: { searchRequest = UUID() }, close: closeSearch)
         .onAppear {
-            searchFocused = true
             if vm.selectedID == nil { vm.selectedID = vm.visibleClips.first?.id }
+            listFocused = true
         }
         .onKeyPress(.escape) {
             if vm.detailClip != nil { vm.detailClip = nil; return .handled }
@@ -881,49 +889,40 @@ struct ClipboardBoardView: View {
                 .textFieldStyle(.plain)
                 .font(fm.font(12))
                 .foregroundStyle(theme.current.textPrimary)
-                .focused($searchFocused)
+                .pageSearchFocus($searchFocused, request: searchRequest)
                 .onSubmit { vm.writeBackSelection() }
-                .onKeyPress(keys: [.upArrow, .downArrow, .return, .delete]) { press in
-                    switch press.key {
-                    case .upArrow:
-                        vm.moveSelection(-1)
-                        return .handled
-                    case .downArrow:
-                        vm.moveSelection(1)
-                        return .handled
-                    case .return:
-                        if press.modifiers.contains(.command) {
-                            if let sel = vm.selectedClip { vm.togglePin(sel) }
-                            return .handled
-                        }
-                        vm.writeBackSelection()
-                        return .handled
-                    case .delete:
-                        if vm.query.isEmpty, let sel = vm.selectedClip {
-                            vm.delete(sel)
-                            return .handled
-                        }
-                        return .ignored
-                    default:
-                        return .ignored
-                    }
-                }
-            if !vm.query.isEmpty {
-                Button {
-                    vm.query = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .dboardFont(size: 11)
-                        .foregroundStyle(theme.current.textMuted)
-                }
-                .buttonStyle(DBoardPlainButtonStyle())
-            }
+                .onKeyPress(keys: [.upArrow, .downArrow, .return, .delete], action: handleListKey)
+            PageSearchCloseButton(close: closeSearch).foregroundStyle(theme.current.textMuted)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 7)
         .background(RoundedRectangle(cornerRadius: 10).fill(theme.current.cardFill.opacity(theme.current.cardFillOpacity * 0.6)))
         .padding(.horizontal, 10)
         .padding(.bottom, 8)
+    }
+
+    private func closeSearch() {
+        searchFocused = false
+        vm.query = ""
+        searchRequest = nil
+        listFocused = true
+    }
+
+    private func handleListKey(_ press: KeyPress) -> KeyPress.Result {
+        guard vm.detailClip == nil, !vm.showSettings else { return .ignored }
+        switch press.key {
+        case .upArrow: vm.moveSelection(-1)
+        case .downArrow: vm.moveSelection(1)
+        case .return:
+            if press.modifiers.contains(.command) {
+                if let sel = vm.selectedClip { vm.togglePin(sel) }
+            } else { vm.writeBackSelection() }
+        case .delete:
+            guard vm.query.isEmpty, let sel = vm.selectedClip else { return .ignored }
+            vm.delete(sel)
+        default: return .ignored
+        }
+        return .handled
     }
 
     // MARK: 列表
@@ -960,8 +959,10 @@ struct ClipboardBoardView: View {
             isSelected: vm.multiSelection.contains(clip.id) || vm.selectedID == clip.id,
             theme: theme.current,
             font: fm.current,
-            // 点击后焦点还给搜索框, 保证鼠标选完仍能 ↑↓/Enter 键盘操作
-            onTap: { vm.handleRowClick(clip); searchFocused = true },
+            onTap: {
+                vm.handleRowClick(clip)
+                if searchRequest != nil { searchFocused = true } else { listFocused = true }
+            },
             onTogglePin: { vm.togglePin(clip) },
             onCleanURL: { vm.copyCleanURL(clip) },
             onDetail: { vm.detailClip = clip },
@@ -1322,11 +1323,13 @@ struct ClipDetailOverlay: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     if clip.kind == .image, let data = clip.imageData, let img = NSImage(data: data) {
-                        Image(nsImage: img)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                            .frame(maxWidth: .infinity)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                        DBoardImagePreviewButton(title: "剪贴板图片", image: { img }) {
+                            Image(nsImage: img)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(maxWidth: .infinity)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                        }
                     } else if clip.kind == .file {
                         ForEach(clip.fileURLs, id: \.absoluteString) { url in
                             HStack(spacing: 6) {
@@ -1537,12 +1540,15 @@ final class ClipboardBoardWindowController {
             DispatchQueue.main.async { self.closePopover() }
         }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            // Esc: 详情/设置浮层由视图内部消化, 这里只负责关 popover
-            if event.keyCode == 53, let p = self?.popover, p.isShown {
-                if self?.vm.detailClip == nil, self?.vm.showSettings == false {
-                    self?.closePopover()
-                    return nil
-                }
+            guard let self, let p = self.popover, p.isShown,
+                  let window = p.contentViewController?.view.window, event.window === window,
+                  window.attachedSheet == nil else { return event }
+            if PageSearchKeyView.route(event) { return nil }
+            // 详情和设置浮层仍由视图处理 Esc。
+            if PageSearchKeyView.searchKey(for: event) == .close,
+               self.vm.detailClip == nil, !self.vm.showSettings {
+                self.closePopover()
+                return nil
             }
             return event
         }

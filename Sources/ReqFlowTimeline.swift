@@ -3,6 +3,8 @@ import SwiftUI
 enum ReqFlowWorkloadMode: String, CaseIterable {
     case people = "人员"
     case timeline = "时间轴"
+    case completed = "历史完成"
+    case estimate = "预估"
 }
 
 enum ReqFlowDayState: String {

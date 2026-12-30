@@ -63,11 +63,13 @@ enum TryEntrySearch {
 struct TryWorkspaceView: View {
     @ObservedObject var store: TryStore
     var keyboardEnabled = false
+    var searchEnabled = true
     @State private var module: TryWorkspaceModule = .digestion
     private var kind: TryKind { module.entryKind ?? .digestion }
     @State private var query = ""
     @State private var finishedIdeasVisible = false
-    @State private var learningSearchVisible = false
+    @State private var searchRequest: UUID?
+    @FocusState private var searchFocused: Bool
     @State private var openNotebookFirst = false
     @State private var trashVisible = false
     @State private var toast: String?
@@ -88,7 +90,10 @@ struct TryWorkspaceView: View {
                 VStack(spacing: 0) {
                     moduleHeader
                     if module == .health { TryHealthView(store: .shared, monitor: .shared) }
-                    else { home }
+                    else {
+                        if searchRequest != nil { searchBar }
+                        home
+                    }
                 }
             }
             if let error = store.error {
@@ -109,6 +114,10 @@ struct TryWorkspaceView: View {
             guard let value else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { if toast == value { toast = nil } }
         }
+        .pageSearchKeys(enabled: searchEnabled && module != .health && !trashVisible && (store.selected?.kind ?? .task) == .task,
+                        routedByWindow: true, isOpen: searchRequest != nil, open: { searchRequest = UUID() }, close: closeSearch)
+        .onChange(of: searchEnabled) { _, active in if !active { closeSearch() } }
+        .onChange(of: trashVisible) { _, visible in if visible { closeSearch() } }
         .onAppear { store.reload() }
         .onDisappear { _ = store.flush() }
         .dboardDrawingLinks()
@@ -121,7 +130,7 @@ struct TryWorkspaceView: View {
             HStack(spacing: 6) {
                 ForEach([TryWorkspaceModule.health, .digestion, .idea]) { item in
                     Button {
-                        withAnimation(.easeInOut(duration: 0.16)) { module = item; query = ""; finishedIdeasVisible = false }
+                        withAnimation(.easeInOut(duration: 0.16)) { module = item; closeSearch(); finishedIdeasVisible = false }
                     } label: {
                         Text(item.title).dboardFont(size: 22, weight: module == item ? .semibold : .regular)
                             .foregroundStyle(module == item ? theme.current.textPrimary : theme.current.textSecondary)
@@ -133,10 +142,6 @@ struct TryWorkspaceView: View {
                 }
             }
             Spacer()
-            if module == .digestion {
-                Button { learningSearchVisible.toggle() } label: { Image(systemName: "magnifyingglass") }
-                    .demandButtonStyle(TryControlStyle()).accessibilityLabel("搜索学习主题")
-            }
             if module != .health {
             Button { capture() } label: {
                 Label(kind == .digestion ? "开启学习" : "记个想法", systemImage: "plus")
@@ -160,11 +165,6 @@ struct TryWorkspaceView: View {
                 if kind != .digestion {
                     Text(finishedIdeasVisible ? "已告一段落的想法，可回看或继续。" : "念头、观察、问题，先记下来。")
                         .dboardFont(size: 13).foregroundStyle(theme.current.textSecondary)
-                }
-                if (kind == .digestion && learningSearchVisible) || (kind != .digestion && (!entries.isEmpty || !query.isEmpty)) {
-                    TextField(kind == .digestion ? "搜索主题、笔记或成果" : "找一下想法", text: $query)
-                        .textFieldStyle(.plain).dboardFont(size: 13).padding(12).workspaceSurface(radius: 12)
-                        .accessibilityLabel("搜索个人记录")
                 }
                 if kind == .digestion {
                     TryLearningHome(entries: entries, searching: !query.isEmpty,
@@ -196,6 +196,23 @@ struct TryWorkspaceView: View {
             }.padding(28).frame(maxWidth: 1100, alignment: .leading).frame(maxWidth: .infinity)
         }
     }
+    private var searchBar: some View {
+        HStack {
+            TextField(kind == .digestion ? "搜索主题、笔记或成果" : "找一下想法", text: $query)
+                .textFieldStyle(.plain).dboardFont(size: 13)
+                .accessibilityLabel("搜索个人记录")
+                .pageSearchFocus($searchFocused, request: searchRequest)
+            PageSearchCloseButton(close: closeSearch)
+        }.padding(12).workspaceSurface(radius: 12)
+            .padding(.horizontal, 28).frame(maxWidth: 1100)
+    }
+
+    private func closeSearch() {
+        searchFocused = false
+        query = ""
+        searchRequest = nil
+    }
+
     private func capture() {
         if writer == nil { writer = TryCaptureWindowController(store: store) }
         writer?.show(kind)

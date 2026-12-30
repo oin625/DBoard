@@ -216,6 +216,7 @@ enum DrawingLibrarySection: CaseIterable {
 struct WorkspaceDrawings: View {
     let items: [DItem]
     @ObservedObject var archives: DemandArchiveStore
+    var searchEnabled = true
     @ObservedObject private var library = DrawingLibrary.shared
     private var sources: [DrawingDemandSource] {
         DrawingDemandSource.sources(items: items + archives.records.map(\.item),
@@ -224,6 +225,8 @@ struct WorkspaceDrawings: View {
             .filter { $0.markdown.localizedCaseInsensitiveContains(".excalidraw") }
     }
     @State private var search = ""
+    @State private var searchRequest: UUID?
+    @FocusState private var searchFocused: Bool
     @State private var storageError: String?
     private var filtered: [DrawingLibraryEntry] { library.entries.filter { $0.matches(search) } }
 
@@ -246,8 +249,14 @@ struct WorkspaceDrawings: View {
                     Image(systemName: "arrow.clockwise")
                 }.demandButtonStyle(.plain).help("刷新画布列表").disabled(library.isLoading)
             }
-            TextField("搜索名称、需求编号或保存位置", text: $search)
-                .textFieldStyle(.roundedBorder).accessibilityIdentifier("drawing-library-search")
+            if searchRequest != nil {
+                HStack {
+                    TextField("搜索名称、需求编号或保存位置", text: $search)
+                        .textFieldStyle(.roundedBorder).accessibilityIdentifier("drawing-library-search")
+                        .pageSearchFocus($searchFocused, request: searchRequest)
+                    PageSearchCloseButton(close: closeSearch)
+                }
+            }
             VStack(alignment: .leading, spacing: 10) {
                 Text("默认存储位置").dboardHeading(size: 13)
                 Text(library.storageDirectory.path).dboardFont(size: 12).foregroundStyle(.secondary)
@@ -299,11 +308,21 @@ struct WorkspaceDrawings: View {
                     }
                 }
             }
-        }.padding(20).task(id: sources) { await library.refresh(sources: sources) }
+        }.padding(20)
+            .pageSearchKeys(enabled: searchEnabled, routedByWindow: true, isOpen: searchRequest != nil,
+                            open: { searchRequest = UUID() }, close: closeSearch)
+            .onChange(of: searchEnabled) { _, active in if !active { closeSearch() } }
+            .task(id: sources) { await library.refresh(sources: sources) }
             .alert("画布操作失败", isPresented: Binding(
                 get: { storageError != nil }, set: { if !$0 { storageError = nil } })) {
                 Button("好", role: .cancel) { storageError = nil }
             } message: { Text(storageError ?? "") }
+    }
+
+    private func closeSearch() {
+        searchFocused = false
+        search = ""
+        searchRequest = nil
     }
 
     private func chooseStorageDirectory() {

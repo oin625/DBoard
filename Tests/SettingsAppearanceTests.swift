@@ -6,6 +6,7 @@ import AppKit
 final class SettingsAppearanceTests: XCTestCase {
     @MainActor
     func testSettingsSidebarToggleDoesNotExposeToolbarOverflow() throws {
+        try DesktopTestAccess.requireOptIn()
         UserDefaults.standard.register(defaults: ["reply.enabled": false])
         _ = NSApplication.shared
         let name = "DBoardSettingsSidebar-" + UUID().uuidString

@@ -549,9 +549,11 @@ final class SkillsViewModel: ObservableObject {
         let next = index.map { min(max($0 + step, 0), visible.count - 1) } ?? (step > 0 ? 0 : visible.count - 1)
         selectionID = visible[next].id
     }
-    var filteredGroups: [CategoryGroup] {
-        let visible = Dictionary(grouping: filtered, by: \.category)
-        let totals = Dictionary(grouping: matchedItems, by: \.category)
+    var filteredGroups: [CategoryGroup] { filteredGroups(from: matchedItems) }
+
+    func filteredGroups(from matches: [SkillItem]) -> [CategoryGroup] {
+        let visible = Dictionary(grouping: matches.prefix(assetLimit), by: \.category)
+        let totals = Dictionary(grouping: matches, by: \.category)
         return categories.compactMap { category, _ in
             guard category != "全部", let members = visible[category], !members.isEmpty else { return nil }
             return CategoryGroup(category: category, items: members, total: totals[category]?.count ?? members.count)
@@ -1092,8 +1094,12 @@ final class SkillsBoardWindowController {
             DispatchQueue.main.async { self.closePopover() }
         }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
-            if e.keyCode == 53, let p = self?.popover, p.isShown {
-                self?.closePopover()
+            guard let self, let p = self.popover, p.isShown,
+                  let window = p.contentViewController?.view.window, e.window === window,
+                  window.attachedSheet == nil else { return e }
+            if PageSearchKeyView.route(e) { return nil }
+            if e.keyCode == 53, (window.firstResponder as? NSTextView)?.hasMarkedText() != true {
+                self.closePopover()
                 return nil
             }
             return e

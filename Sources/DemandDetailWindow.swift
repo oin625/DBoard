@@ -30,7 +30,7 @@ struct DemandEditorContent: View {
             DemandTechnicalPlanEditor(itemID: request.item.id, cacheURL: vm.deliveryCoordinator.cacheURL, close: close)
         case .delivery:
             if let plan = request.deliveryPlan {
-                DemandDeliveryPreviewView(plan: plan, close: close, submit: {
+                DemandDeliveryPreviewView(plan: plan, cacheURL: vm.deliveryCoordinator.cacheURL, close: close, submit: {
                     close()
                     vm.deliveryCoordinator.submit(id: plan.item.id, expectedKey: plan.key, refresh: { reqID in
                         vm.reload()

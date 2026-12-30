@@ -5,28 +5,22 @@ struct SkillRelationshipMap: View {
     @EnvironmentObject private var vm: SkillsViewModel
     @EnvironmentObject private var theme: ThemeManager
     @FocusState private var focusedSkill: String?
+    @StateObject private var rules = GlobalRulesLibraryModel()
+    @State private var openRule: String?
+    var isActive = true
 
     private let agents = SkillsViewModel.agentOrder
 
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                node("公共库", icon: "square.stack.3d.up", count: vm.publicItems.count,
-                     subtitle: "")
-                    .frame(maxWidth: vm.mapExpandedScopes.contains("公共库") ? 700 : 320)
-                    .anchorPreference(key: SkillGraphBounds.self, value: .bounds) { ["公共库": $0] }
-                Color.clear.frame(height: 48)
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .top, spacing: 18) {
-                        ForEach(agents, id: \.self) { agent in
-                            compactAgent(agent, vertical: true).frame(width: 160)
-                        }
+                tree(rootID: "公共库") {
+                    node("公共库", icon: "square.stack.3d.up", count: vm.publicItems.count, subtitle: "")
+                        .frame(maxWidth: vm.mapExpandedScopes.contains("公共库") ? 700 : 320)
+                } leaves: { vertical in
+                    ForEach(agents, id: \.self) { agent in
+                        compactAgent(agent, vertical: vertical).frame(width: vertical ? 160 : 300)
                     }
-                    VStack(alignment: .leading, spacing: 12) {
-                        ForEach(agents, id: \.self) { agent in
-                            compactAgent(agent, vertical: false).frame(width: 300)
-                        }
-                    }.frame(maxWidth: 460, alignment: .trailing)
                 }
                 ForEach(agents.filter { vm.mapExpandedScopes.contains($0) }, id: \.self) { agent in
                     expandedAgent(agent).frame(maxWidth: 700).padding(.top, 24)
@@ -48,14 +42,75 @@ struct SkillRelationshipMap: View {
                             .accessibilityLabel("展开留存与兼容")
                     }
                 }.padding(.top, 18)
-            }.padding(28).frame(maxWidth: .infinity)
-                .backgroundPreferenceValue(SkillGraphBounds.self) { anchors in
-                    GeometryReader { geometry in
-                        SkillGraphConnections(bounds: anchors.mapValues { geometry[$0] })
-                            .foregroundStyle(theme.current.accentPrimary.opacity(0.55))
-                    }.allowsHitTesting(false).accessibilityHidden(true)
+                Divider().frame(maxWidth: 700).padding(.vertical, 28)
+                tree(rootID: GlobalRuleDocument.shared.id) {
+                    ruleNode(.shared, vertical: true, root: true).frame(maxWidth: 320)
+                } leaves: { vertical in
+                    ForEach(GlobalRuleDocument.agents) { document in
+                        ruleNode(document, vertical: vertical).frame(width: vertical ? 100 : 300)
+                    }
                 }
+                if openRule != nil && isActive {
+                    GlobalRuleEditor(model: rules) { openRule = nil }
+                        .frame(maxWidth: 700).frame(height: 420)
+                        .padding(.top, 18)
+                }
+            }.padding(28).frame(maxWidth: .infinity)
         }.foregroundStyle(theme.current.textPrimary)
+    }
+
+    private func tree<Root: View, Leaves: View>(rootID: String, @ViewBuilder root: () -> Root,
+                                               @ViewBuilder leaves: (Bool) -> Leaves) -> some View {
+        VStack(spacing: 0) {
+            root().anchorPreference(key: SkillGraphBounds.self, value: .bounds) { [rootID: $0] }
+            Color.clear.frame(height: 48)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 18) { leaves(true) }
+                VStack(alignment: .leading, spacing: 12) { leaves(false) }
+                    .frame(maxWidth: 460, alignment: .trailing)
+            }
+        }
+        .backgroundPreferenceValue(SkillGraphBounds.self) { anchors in
+            GeometryReader { geometry in
+                SkillGraphConnections(rootID: rootID, bounds: anchors.mapValues { geometry[$0] })
+                    .foregroundStyle(theme.current.accentPrimary.opacity(0.55))
+            }.allowsHitTesting(false).accessibilityHidden(true)
+        }
+        .transformPreference(SkillGraphBounds.self) { $0 = [:] }
+    }
+
+    private func ruleNode(_ document: GlobalRuleDocument, vertical: Bool, root: Bool = false) -> some View {
+        let open = openRule == document.id
+        let title = root ? "公共规则库" : document.title
+        return Button {
+            if open { openRule = nil }
+            else { rules.select(document); openRule = document.id }
+        } label: {
+            VStack(alignment: root || !vertical ? .leading : .center, spacing: 6) {
+                if root {
+                    nodeHeading(title, icon: "square.stack.3d.up", count: 1, subtitle: "", open: open)
+                } else {
+                    compactHeading(title, icon: "doc.text", count: nil, subtitle: "", open: open, vertical: vertical)
+                }
+                Label(document.displayPath, systemImage: "doc.text")
+                    .dboardFont(size: root ? 11 : 10).lineLimit(1).truncationMode(.middle)
+                    .foregroundStyle(theme.current.accentPrimary)
+                    .padding(.horizontal, root ? 16 : 10).padding(.bottom, 10)
+            }
+            .frame(maxWidth: .infinity, alignment: root || !vertical ? .leading : .center)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title + (open ? "，收起规则" : "，编辑规则"))
+        .accessibilityIdentifier("global-rule-" + document.id)
+        .background(root ? theme.current.cardFill.opacity(0.88) : compactFill(open),
+                    in: RoundedRectangle(cornerRadius: root ? 12 : 10))
+        .overlay {
+            RoundedRectangle(cornerRadius: root ? 12 : 10)
+                .strokeBorder(root ? theme.current.separator.opacity(0.6) : compactBorder(open), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+        .anchorPreference(key: SkillGraphBounds.self, value: .bounds) { [document.id: $0] }
     }
 
     private func agentSubtitle(_ agent: String) -> String {
@@ -76,45 +131,83 @@ struct SkillRelationshipMap: View {
             libraryLocations(agent, compact: true)
                 .padding(.horizontal, 10).padding(.bottom, 10)
         }
-        .background(open ? theme.current.accentPrimary.opacity(0.08) : theme.current.cardFill.opacity(0.25),
-                    in: RoundedRectangle(cornerRadius: 10))
+        .background(compactFill(open), in: RoundedRectangle(cornerRadius: 10))
         .overlay {
-            RoundedRectangle(cornerRadius: 10).strokeBorder(
-                open ? theme.current.accentPrimary.opacity(0.5) : theme.current.separator.opacity(0.6), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 10).strokeBorder(compactBorder(open), lineWidth: 1)
                 .allowsHitTesting(false)
         }
         .anchorPreference(key: SkillGraphBounds.self, value: .bounds) { [agent: $0] }
     }
 
     private func compactAgentLabel(_ agent: String, open: Bool, vertical: Bool) -> some View {
-        Group {
+        compactHeading(agent, icon: agent == "CloudCLI" ? "cloud" : "terminal",
+                       count: vm.libraryItems(for: agent).count, subtitle: agentSubtitle(agent),
+                       open: open, vertical: vertical)
+    }
+
+    private func compactFill(_ open: Bool) -> Color {
+        open ? theme.current.accentPrimary.opacity(0.08) : theme.current.cardFill.opacity(0.25)
+    }
+
+    private func compactBorder(_ open: Bool) -> Color {
+        open ? theme.current.accentPrimary.opacity(0.5) : theme.current.separator.opacity(0.6)
+    }
+
+    private func compactHeading(_ title: String, icon: String, count: Int?, subtitle: String,
+                                open: Bool, vertical: Bool) -> some View {
+        let name = Text(title).dboardFont(size: 13, weight: .semibold)
+            .multilineTextAlignment(.center).lineLimit(count == nil ? 2 : 1).minimumScaleFactor(0.8)
+        let indicator = Image(systemName: open ? "chevron.up" : "chevron.down")
+            .dboardFont(size: 9).foregroundStyle(theme.current.textSecondary)
+        return Group {
             if vertical {
                 VStack(spacing: 9) {
-                    Image(systemName: agent == "CloudCLI" ? "cloud" : "terminal")
-                        .dboardFont(size: 22).foregroundStyle(theme.current.accentPrimary)
-                    HStack(spacing: 6) {
-                        Text(agent).dboardFont(size: 13, weight: .semibold)
-                        Text("\(vm.libraryItems(for: agent).count)").dboardFont(size: 11).monospacedDigit()
-                            .foregroundStyle(theme.current.textSecondary)
-                        Image(systemName: open ? "chevron.up" : "chevron.down")
-                            .dboardFont(size: 9).foregroundStyle(theme.current.textSecondary)
+                    Image(systemName: icon).dboardFont(size: 22).foregroundStyle(theme.current.accentPrimary)
+                    if let count {
+                        HStack(spacing: 6) { name; compactCount(count); indicator }
+                    } else {
+                        name
                     }
-                    Text(agentSubtitle(agent)).dboardFont(size: 10).foregroundStyle(theme.current.textSecondary)
+                    if !subtitle.isEmpty {
+                        Text(subtitle).dboardFont(size: 10).foregroundStyle(theme.current.textSecondary)
+                    }
                 }.frame(maxWidth: .infinity).frame(height: 84)
             } else {
                 HStack(spacing: 12) {
-                    Image(systemName: agent == "CloudCLI" ? "cloud" : "terminal")
-                        .dboardFont(size: 20).foregroundStyle(theme.current.accentPrimary)
-                    Text(agent).dboardFont(size: 13, weight: .semibold)
+                    Image(systemName: icon).dboardFont(size: 20).foregroundStyle(theme.current.accentPrimary)
+                    name
                     Spacer()
-                    Text("\(vm.libraryItems(for: agent).count)").dboardFont(size: 11).monospacedDigit()
-                        .foregroundStyle(theme.current.textSecondary)
-                    Image(systemName: open ? "chevron.up" : "chevron.down")
-                        .dboardFont(size: 9).foregroundStyle(theme.current.textSecondary)
+                    if let count { compactCount(count) }
+                    indicator
                 }.padding(.horizontal, 14).frame(height: 54)
             }
         }
         .contentShape(Rectangle())
+    }
+
+    private func nodeHeading(_ title: String, icon: String, count: Int, subtitle: String, open: Bool) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon).dboardFont(size: 20)
+                .foregroundStyle(theme.current.accentPrimary).frame(width: 30)
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 8) {
+                    Text(title).dboardFont(size: 15, weight: .semibold).lineLimit(1).minimumScaleFactor(0.85)
+                    Text("\(count)").dboardFont(size: 12).monospacedDigit()
+                        .foregroundStyle(theme.current.textSecondary)
+                }
+                if !subtitle.isEmpty {
+                    Text(subtitle).dboardFont(size: 11).foregroundStyle(theme.current.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 8)
+            Image(systemName: open ? "chevron.up" : "chevron.down")
+                .dboardFont(size: 11).foregroundStyle(theme.current.textSecondary)
+        }.padding(16).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+    }
+
+    private func compactCount(_ count: Int) -> some View {
+        Text("\(count)").dboardFont(size: 11).monospacedDigit().foregroundStyle(theme.current.textSecondary)
     }
 
     private func libraryLocations(_ scope: String, compact: Bool = false) -> some View {
@@ -161,25 +254,7 @@ struct SkillRelationshipMap: View {
             Button {
                 if open { vm.mapExpandedScopes.remove(scope) } else { vm.mapExpandedScopes.insert(scope) }
             } label: {
-                HStack(alignment: .center, spacing: 12) {
-                    Image(systemName: icon).dboardFont(size: 20)
-                        .foregroundStyle(theme.current.accentPrimary)
-                        .frame(width: 30)
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack(spacing: 8) {
-                            Text(scope).dboardFont(size: 15, weight: .semibold).lineLimit(1).minimumScaleFactor(0.85)
-                            Text("\(count)").dboardFont(size: 12).monospacedDigit()
-                                .foregroundStyle(theme.current.textSecondary)
-                        }
-                        if !subtitle.isEmpty {
-                            Text(subtitle).dboardFont(size: 11).foregroundStyle(theme.current.textSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    Spacer(minLength: 8)
-                    Image(systemName: open ? "chevron.up" : "chevron.down")
-                        .dboardFont(size: 11).foregroundStyle(theme.current.textSecondary)
-                }.padding(16).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                nodeHeading(scope, icon: icon, count: count, subtitle: subtitle, open: open)
             }.buttonStyle(.plain)
                 .accessibilityLabel(scope + (open ? "，收起节点" : "，展开节点"))
             libraryLocations(scope)
@@ -253,7 +328,7 @@ struct SkillRelationshipMap: View {
             }.buttonStyle(.plain).focused($focusedSkill, equals: focusID)
                 .background(selected ? theme.current.accentPrimary.opacity(0.08) : Color.clear,
                             in: RoundedRectangle(cornerRadius: 6))
-            if selected {
+            if selected && isActive {
                 SkillLibraryDetail(item: item, close: {
                     vm.selectionID = nil
                     focusedSkill = focusID
@@ -273,10 +348,11 @@ private struct SkillGraphBounds: PreferenceKey {
 }
 
 private struct SkillGraphConnections: View {
+    let rootID: String
     let bounds: [String: CGRect]
     var body: some View {
-        if let root = bounds["公共库"] {
-            let leaves = bounds.filter { $0.key != "公共库" }.map(\.value).sorted { $0.minX < $1.minX }
+        if let root = bounds[rootID] {
+            let leaves = bounds.filter { $0.key != rootID }.map(\.value).sorted { $0.minX < $1.minX }
             let verticalTree = (leaves.map(\.minY).max() ?? 0) - (leaves.map(\.minY).min() ?? 0) > 10
             Path { path in
                 let junction = root.maxY + 24

@@ -58,8 +58,12 @@ struct DItemDraft: Codable, Equatable {
             || start != DemandDates.today()
     }
 
+    var singleLineName: String {
+        name.components(separatedBy: .newlines).map(\.trimmed).filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
     var headerLine: String {
-        var h = "### \(id)【\(projectFieldValue)】\(name.trimmed) \(status.rawValue)"
+        var h = "### \(id)【\(projectFieldValue)】\(singleLineName) \(status.rawValue)"
         let s = start.trimmed, d = deadline.trimmed
         if !s.isEmpty && !d.isEmpty { h += " 📅\(s)→🎯\(d)" }
         else if !s.isEmpty { h += " 📅\(s)" }
@@ -830,7 +834,7 @@ extension DBoardViewModel {
         if let entry = existing, entry.state == .uploaded { finishArchive(entry, keepWorkspace: keepWorkspace); return }
         let checked = DemandCodeReviews.checked(item)
         guard checked.canConfirmCompletion else {
-            flash("确认期间需求状态或记录已变化，请刷新后重试"); return
+            flash("确认期��需求状态或记录已变化，请刷新后重试"); return
         }
         if let expected = item.executionCodeReview?.codeRevision,
            checked.executionCodeReview?.codeRevision != expected {
@@ -940,13 +944,15 @@ struct DItemEditForm: View {
                 }
                 Divider().padding(.horizontal, 14)
                 DisclosureGroup(isExpanded: $spellExpanded) {
-                    DemandPromptFields(sections: $draft.promptSections, compact: true).padding(.top, 12)
+                    DemandPromptFields(sections: $draft.promptSections,
+                        mapTitle: isNew ? nil : [draft.name, draft.desc].filter { !$0.trimmed.isEmpty }.joined(separator: "\n"),
+                        mapLink: draft.reqFlow, compact: true).padding(.top, 12)
                 } label: {
                     sectionLabel("咒言", symbol: "wand.and.stars", detail: draft.prompt.isEmpty ? "可选" : "已填写")
                 }.demandKeyboardID("demand-spell-section").padding(14)
             }.workspaceSurface()
 
-            if let error = draft.validationError, !draft.name.trimmed.isEmpty {
+            if showsActions, let error = draft.validationError, !draft.name.trimmed.isEmpty {
                 Label(error, systemImage: "exclamationmark.circle")
                     .dboardFont(size: 11).foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)

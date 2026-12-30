@@ -49,8 +49,10 @@ def api_get(path, params_str=""):
         die_auth()
     return data
 
-# 活跃状态过滤
-ACTIVE_FILTER = "currentStatusList=YTJ&currentStatusList=YJSR&currentStatusList=FASJWC&currentStatusList=KFZ&currentStatusList=KFWC&currentStatusList=YCS&currentStatusList=CSWC&currentStatusList=CPYSZ&currentStatusList=CPYSWC"
+# 组内和个人角色查询共用状态集合；方案设计完成会返回 SJWC，也保留 FASJWC。
+ACTIVE_FILTER = '&'.join(f'currentStatusList={status}' for status in (
+    'YTJ', 'YJS', 'YJSR', 'SJWC', 'FASJWC', 'KFZ', 'KFWC', 'CSZ', 'YCS', 'CSWC', 'CPYSZ', 'CPYSWC',
+))
 
 # 拉取"我的"需求：待处理 + 进行中 + 组内 + 角色相关
 all_items = []
@@ -94,7 +96,6 @@ while True:
     page += 1
 
 # 4) 我参与的角色相关（用工号 711280），仅活跃状态
-ACTIVE_FILTER = "currentStatusList=YTJ&currentStatusList=YJSR&currentStatusList=FASJWC&currentStatusList=KFZ&currentStatusList=KFWC&currentStatusList=YCS&currentStatusList=CSWC&currentStatusList=CPYSZ&currentStatusList=CPYSWC"
 page = 1
 while True:
     resp = api_get('/list', f'pageNum={page}&pageSize=50&rolePersonName=711280&{ACTIVE_FILTER}')

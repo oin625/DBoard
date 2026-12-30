@@ -9,6 +9,14 @@ struct DemandWorkflow: Codable, Equatable {
         case integrating = "联调中"
         case waitingAcceptance = "待验收"
         case changeReview = "变更待核验"
+
+        var displayName: String {
+            switch self {
+            case .testing: return "AI 自测中"
+            case .integrating: return "人工联调中"
+            default: return rawValue
+            }
+        }
     }
 
     struct Issue: Codable, Equatable, Identifiable {
@@ -19,7 +27,11 @@ struct DemandWorkflow: Codable, Equatable {
         let evidence: String
         var resolved = false
 
-        var isValid: Bool { [reproduction, expected, actual].allSatisfy { !$0.trimmed.isEmpty } }
+        var isValid: Bool { [reproduction, expected, actual, evidence].contains { !$0.trimmed.isEmpty } }
+
+        static func note(_ text: String) -> Self {
+            Self(id: UUID(), reproduction: "", expected: "", actual: "", evidence: text.trimmed)
+        }
     }
 
     var scopeHash: String
@@ -86,7 +98,7 @@ extension DItem {
     }
 
     var demandStatusLabel: String {
-        demandPhase.map { "\(status.label) · \($0.rawValue)" } ?? status.label
+        demandPhase.map { "\(status.label) · \($0.displayName)" } ?? status.label
     }
 
     var canConfirmManualIntegration: Bool {
@@ -163,11 +175,16 @@ struct DemandIntegrationControls: View {
                 Label("联调记录无法读取", systemImage: "exclamationmark.circle").foregroundStyle(.orange)
             }
             if item.canConfirmManualIntegration {
-                Text(item.demandPhase == .changeReview
-                     ? "追加变更使旧核验结论需要复查。若当前范围已开始联调，可在这里确认。"
-                     : "确认进入人工联调后，可以记录问题或确认联调通过。")
-                    .foregroundStyle(.secondary)
-                Button(item.demandPhase == .changeReview ? "同步为联调中" : "开始人工联调") { update(.confirmStarted) }
+                let entry: (hint: String, title: String) = switch item.demandPhase {
+                case .changeReview:
+                    ("追加变更使旧核验结论需要复查。若当前范围已开始联调，可在这里确认。", "同步为人工联调中")
+                case .testing:
+                    ("AI 自测通过后会自动进入人工联调，也可以提前进入。", "提前进入人工联调")
+                default:
+                    ("进入人工联调后，可以记录问题或确认联调通过。", "开始人工联调")
+                }
+                Text(entry.hint).foregroundStyle(.secondary)
+                Button(entry.title) { update(.confirmStarted) }
                     .demandButtonStyle(DefaultButtonStyle())
                     .workspaceKeyboardControl("integration-confirm-started-" + item.id, enabled: workspaceKeyboard)
             }
@@ -192,8 +209,9 @@ struct DemandIntegrationControls: View {
                 DisclosureGroup("联调问题 · \(issues.filter { !$0.resolved }.count) 项待复测") {
                     ForEach(issues) { issue in
                         DisclosureGroup(issue.resolved ? "已复测 · \(summary(issue))" : summary(issue)) {
-                            Text("复现方式：\(issue.reproduction)\n预期结果：\(issue.expected)\n实际结果：\(issue.actual)")
-                                .textSelection(.enabled)
+                            if !issue.reproduction.isEmpty { Text("复现方式：\(issue.reproduction)").textSelection(.enabled) }
+                            if !issue.expected.isEmpty { Text("预期结果：\(issue.expected)").textSelection(.enabled) }
+                            if !issue.actual.isEmpty { Text("实际结果：\(issue.actual)").textSelection(.enabled) }
                             if !issue.evidence.isEmpty {
                                 DemandSpellContentView(text: issue.evidence, fontSize: 12)
                             }
@@ -215,7 +233,11 @@ struct DemandIntegrationControls: View {
     }
 
     private func summary(_ issue: DemandWorkflow.Issue) -> String {
-        String(DemandReminder.singleLine(issue.actual).prefix(80))
+        var text = issue.actual.isEmpty ? issue.evidence : issue.actual
+        for image in DemandImageMarkdown.references(in: text).reversed() {
+            text = (text as NSString).replacingCharacters(in: image.range, with: "[截图]")
+        }
+        return String(DemandReminder.singleLine(text).prefix(80))
     }
 
     private func update(_ action: DItemStore.IntegrationAction, finished: ((Bool) -> Void)? = nil) {
@@ -236,22 +258,16 @@ struct DemandIntegrationControls: View {
 private struct DemandIntegrationIssueEditor: View {
     @Environment(\.dismiss) private var dismiss
     let save: (DemandWorkflow.Issue, @escaping (Bool) -> Void) -> Void
-    @State private var reproduction = ""
-    @State private var expected = ""
-    @State private var actual = ""
-    @State private var evidence = ""
+    @State private var note = ""
     @State private var saving = false
     @State private var failed = false
 
     var body: some View {
-        let issue = DemandWorkflow.Issue(id: UUID(), reproduction: reproduction.trimmed, expected: expected.trimmed,
-                                         actual: actual.trimmed, evidence: evidence.trimmed)
+        let issue = DemandWorkflow.Issue.note(note)
         VStack(alignment: .leading, spacing: 12) {
             Text("记录联调问题").dboardFont(size: 16, weight: .semibold)
-            TextField("复现方式", text: $reproduction, axis: .vertical).lineLimit(2...4)
-            TextField("预期结果", text: $expected, axis: .vertical).lineLimit(2...4)
-            TextField("实际结果", text: $actual, axis: .vertical).lineLimit(2...4)
-            DemandSpellField(text: $evidence, title: "截图或 traceId", placeholder: "粘贴截图或填写 traceId、环境和时间（可选）", height: 85)
+            DemandSpellField(text: $note, title: "联调问题", placeholder: "描述问题，或直接粘贴截图、traceId、日志等",
+                             autofocus: true, height: 180)
             if failed { Text("保存失败，请核对需求当前阶段后重试").foregroundStyle(.orange) }
             HStack {
                 Spacer()

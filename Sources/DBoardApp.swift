@@ -2,12 +2,63 @@ import SwiftUI
 import Carbon.HIToolbox
 import UserNotifications
 import Combine
+import Darwin
+
+enum DBoardLifecycle {
+    // Hold the descriptor until process exit. CLI and render checks bypass this lock.
+    static func acquire(_ path: String) throws -> FileHandle? {
+        let fd = Darwin.open(path, O_CREAT | O_RDWR | O_EXLOCK | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        if fd >= 0 { return FileHandle(fileDescriptor: fd, closeOnDealloc: true) }
+        let code = errno
+        if code == EWOULDBLOCK { return nil }
+        throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
+    }
+
+    static var restarting = false
+
+    static func restart() {
+        restarting = true
+        NSApp.terminate(nil)
+    }
+
+    static func relaunchAfterExit() {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", #"while kill -0 "$1" 2>/dev/null; do sleep 0.1; done; exec /usr/bin/open "$2""#,
+                             "DBoard", String(getpid()), Bundle.main.bundlePath]
+        do { try process.run() } catch { NSLog("D板重启失败: %@", error.localizedDescription) }
+    }
+}
 
 @main
 struct DBoardApp: App {
+    private static var instanceLock: FileHandle?
     init() {
+        if CommandLine.arguments.contains("--check-reqflow-render") {
+            let model = BizMapViewModel(loadBackgroundData: false)
+            for perspective in [BizPerspective.services, .requirements] {
+                model.perspective = perspective
+                let host = NSHostingView(rootView: BizMapBoardView(refreshOnAppear: false)
+                    .environmentObject(model).environmentObject(ThemeManager.shared).environmentObject(FontManager.shared))
+                host.frame = NSRect(x: 0, y: 0, width: 980, height: 740)
+                host.layoutSubtreeIfNeeded()
+                guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { exit(1) }
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+            }
+            print("业务地图和需求流离屏渲染通过")
+            exit(0)
+        }
         if let index = CommandLine.arguments.firstIndex(of: "--dboard-delivery-cli") {
             DemandDeliveryCommand.run(Array(CommandLine.arguments[index...]))
+        }
+        do {
+            let directory = URL.applicationSupportDirectory.appendingPathComponent("DBoard")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            Self.instanceLock = try DBoardLifecycle.acquire(directory.appendingPathComponent("gui.lock").path)
+            if Self.instanceLock == nil { exit(0) }
+        } catch {
+            NSLog("D板无法获取单实例锁: %@", error.localizedDescription)
+            exit(1)
         }
     }
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
@@ -73,7 +124,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         MainActor.assumeIsolated {
             guard ExcalidrawWindowManager.shared.hasUnsavedChanges else { return .terminateNow }
-            ExcalidrawWindowManager.shared.prepareToQuit { sender.reply(toApplicationShouldTerminate: $0) }
+            ExcalidrawWindowManager.shared.prepareToQuit { accepted in
+                if !accepted { DBoardLifecycle.restarting = false }
+                sender.reply(toApplicationShouldTerminate: accepted)
+            }
             return .terminateLater
         }
     }
@@ -88,6 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         LocalAudiServer.shared.stop()
         HealthDeskMonitor.shared.stop()
         MainActor.assumeIsolated { GitHubTrendingDailyUpdater.shared.stop() }
+        if DBoardLifecycle.restarting { DBoardLifecycle.relaunchAfterExit() }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -101,6 +156,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
         // 预热 ReqFlow 数据层: 触发单例 init → 读项目表缓存 + 后台静默刷新
         _ = BizMapBoardWindowController.shared
+        BizMapBoardWindowController.shared.vm.load()
+        ReqFlowSync.shared.bootstrap(BizMapBoardWindowController.shared.vm.cache?.prdGenerated)
 
         // 创建 statusItem 并保持强引用
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -119,10 +176,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             self.newDemandWindow.show(vm)
         }
 
+        // 外部即时入口(箱庭办公室看板点击): 分布式通知带需求 ID, 直接打开该需求的查看卡。
+        DistributedNotificationCenter.default().addObserver(forName: .init("com.zz.dboard.inspect"), object: nil, queue: .main) { [weak self] note in
+            MainActor.assumeIsolated {
+                guard let self, let id = note.object as? String, !id.isEmpty else { return }
+                guard let item = self.viewModel.items.first(where: { $0.id == id })
+                    ?? self.viewModel.demandArchives.records.first(where: { $0.item.id == id })?.item else { return }
+                self.closeMainPopover(restoreFocus: false)
+                self.viewModel.openDemandEditor(.inspect, item: item, centerIn: NSScreen.main?.visibleFrame)
+            }
+        }
+
         if let button = statusItem.button {
             NSLog("DBoard: statusItem button exists")
             updateStatusIcon(button: button, urgent: viewModel.urgentCount)
-            button.action = #selector(togglePopover)
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            button.action = #selector(statusButtonClicked(_:))
             button.target = self
             NSLog("DBoard: button configured")
         } else {
@@ -193,7 +262,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
 
         // Prepare the daily/weekly/monthly lists once per day, independently of their window.
-        Task { @MainActor in GitHubTrendingDailyUpdater.shared.start() }
+        Task { @MainActor in
+            GitHubTrendingDailyUpdater.shared.start()
+            BizMapMaintenance.shared.start()
+        }
         NotificationCenter.default.addObserver(forName: .init("openGitHubTrending"), object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.closeMainPopover(restoreFocus: false)
@@ -335,6 +407,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if viewModel.editingFormCount == 0 { viewModel.workspacePage = .overview }
         detachPanel()
     }
+
+    @objc private func statusButtonClicked(_ button: NSStatusBarButton) {
+        guard let event = NSApp.currentEvent,
+              event.type == .rightMouseUp || event.modifierFlags.contains(.control) else {
+            togglePopover()
+            return
+        }
+        closeMainPopover(restoreFocus: false)
+        statusMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.minY), in: button)
+    }
+
+    func statusMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.addItem(withTitle: "重启 D板", action: #selector(restartBoard), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "退出 D板", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
+        return menu
+    }
+
+    @objc private func restartBoard() { DBoardLifecycle.restart() }
 
     @objc func togglePopover() {
         UsageStats.hit("dboard")

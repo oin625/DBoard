@@ -18,8 +18,9 @@ final class DemandCopyResponsivenessTests: XCTestCase {
         func item(_ id: String) -> DItem {
             var item = DItem(id: id, project: "fixture", title: "", headerTitle: id,
                 status: .inProgress, priority: .p1, deadline: nil, branch: nil, startDate: nil, milestones: [])
-            item.execution = DemandExecution(stage: .developmentComplete,
-                scopeHash: String(repeating: "a", count: 64), debugPage: nil,
+            item.executionScope = String(repeating: "a", count: 64)
+            item.execution = DemandExecution(stage: .debugPageReady,
+                scopeHash: item.executionScope, debugPage: "/test-console/fixture",
                 debugURL: nil, updatedAt: "2026-11-24", code: [
                     DemandCodeSnapshot(path: "/tmp/dboard-absent-" + UUID().uuidString,
                         branch: "feature/test", commit: String(repeating: "a", count: 40),
@@ -38,14 +39,16 @@ final class DemandCopyResponsivenessTests: XCTestCase {
         vm.refreshCodeReviews(only: "D022")
         vm.refreshCodeReviews(only: "D022")
         XCTAssertEqual(vm.items[0].executionCodeReview, unrelated)
-        XCTAssertNil(vm.items[1].executionCodeReview)
+        XCTAssertEqual(vm.items[1].demandPhase, .testing)
+        XCTAssertEqual(notifications, 0)
         let deadline = Date().addingTimeInterval(5)
-        while vm.items[1].executionCodeReview == nil && Date() < deadline {
+        while !vm.items[1].executionNeedsReview && Date() < deadline {
             RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         }
-        XCTAssertNotNil(vm.items[1].executionCodeReview)
+        XCTAssertEqual(vm.items[1].executionCodeReview?.needsReview, true)
+        XCTAssertEqual(vm.items[1].demandPhase, .developing)
         XCTAssertEqual(vm.items[0].executionCodeReview, unrelated)
-        XCTAssertEqual(notifications, 2, "Clear and apply each publish once, not once per demand or focus event")
+        XCTAssertEqual(notifications, 1, "Only the changed verdict should be published")
     }
 
     @MainActor
@@ -95,7 +98,7 @@ final class DemandCopyResponsivenessTests: XCTestCase {
         let before = try Data(contentsOf: cache)
         let beforeCopy = try childCPUTime()
         XCTAssertTrue(vm.copyCurrentState("D022", at: cache, pasteboard: clipboard))
-        XCTAssertTrue(clipboard.string(forType: .string)?.contains("## 本次联调问题") == true)
+        XCTAssertEqual(clipboard.string(forType: .string)?.components(separatedBy: "\n").count, 2)
         XCTAssertTrue(vm.copyReviewTask("D022", at: cache, pasteboard: clipboard))
         XCTAssertTrue(vm.copyDebugTask("D022", at: cache, pasteboard: clipboard))
         XCTAssertTrue(vm.copyChangeState("D022", changeID: "C001", at: cache, pasteboard: clipboard))

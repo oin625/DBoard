@@ -36,7 +36,8 @@ struct DBoardAIProvider {
         process.arguments = ["-m", model(for: tier)] + arguments
         var environment = ProcessInfo.processInfo.environment
         let home = NSHomeDirectory()
-        environment["BUN_OPTIONS"] = "--preload=" + home + "/.loongsuite-pilot/hooks/qodercli-token-intercept.mjs"
+        let preload = home + "/.loongsuite-pilot/hooks/qodercli-token-intercept.mjs"
+        if FileManager.default.fileExists(atPath: preload) { environment["BUN_OPTIONS"] = "--preload=" + preload }
         environment["PATH"] = (environment["PATH"] ?? "") + ":" + home + "/.local/bin:/opt/homebrew/bin"
         process.environment = environment
         return process

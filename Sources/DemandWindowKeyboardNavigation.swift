@@ -37,6 +37,10 @@ final class DemandWindowKeyboardNavigation {
         }
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .leftMouseDown]) { [weak self] event in
             guard let self else { return event }
+            if let window = self.window, event.window === window, DBoardImagePreview.isPresented(in: window) {
+                self.tabHold = nil
+                return event
+            }
             if event.type == .leftMouseDown {
                 if self.preferences.tabNavigationEnabled { self.followPointerFocus(event) }
                 return event

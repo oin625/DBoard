@@ -10,6 +10,7 @@ struct SkillsBoardView: View {
     var initialSelection: String? = nil
     @FocusState private var searchFocused: Bool
     @FocusState private var listFocused: Bool
+    @State private var searchRequest: UUID?
     @State private var showMap = true
     @State private var boardTab: BoardTab = .skills
     @StateObject private var envVM = AgentEnvViewModel()
@@ -21,6 +22,8 @@ struct SkillsBoardView: View {
 
     enum BoardTab: String, CaseIterable {
         case skills = "技能库", mcp = "MCP", hooks = "Hooks", agents = "Agents", memory = "Context"
+
+        var isEnvironment: Bool { self != .skills }
     }
 
     private var selected: SkillItem? { vm.items.first { $0.id == vm.selectionID } }
@@ -28,27 +31,21 @@ struct SkillsBoardView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            if boardTab == .skills && showMap && !popoverMode {
-                SkillRelationshipMap()
-            } else if boardTab == .skills {
-                HStack(alignment: .top, spacing: 0) {
-                    if !popoverMode { sidebar.frame(width: 180) }
-                    if popoverMode, let selected {
-                        SkillLibraryDetail(item: selected, close: { vm.selectionID = nil }).id(selected.id)
-                    } else {
-                        library
-                        Group {
-                            if let selected {
-                                SkillLibraryDetail(item: selected, close: { vm.selectionID = nil; listFocused = true })
-                                    .id(selected.id)
-                            } else {
-                                VStack(spacing: 12) {
-                                    Image(systemName: "doc.text.magnifyingglass").font(.system(size: 28))
-                                    Text("选择技能查看用途与来源").font(.callout)
-                                }.foregroundStyle(theme.current.textSecondary)
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            }
-                        }.frame(width: 300)
+            if boardTab == .skills {
+                if popoverMode {
+                    skillListPane
+                } else {
+                    ZStack {
+                        SkillRelationshipMap(isActive: showMap)
+                            .opacity(showMap ? 1 : 0)
+                            .allowsHitTesting(showMap)
+                            .accessibilityHidden(!showMap)
+                            .disabled(!showMap)
+                        skillListPane
+                            .opacity(showMap ? 0 : 1)
+                            .allowsHitTesting(!showMap)
+                            .accessibilityHidden(showMap)
+                            .disabled(showMap)
                     }
                 }
             } else {
@@ -91,14 +88,19 @@ struct SkillsBoardView: View {
             vm.loadOverrides()
             vm.refreshIfNeeded()
         }
+        .pageSearchKeys(enabled: boardTab == .skills && (popoverMode || !showMap) && !showNewCategory && renameCategory == nil,
+                        routedByWindow: popoverMode, isOpen: showsSkillSearch,
+                        open: { searchRequest = UUID() }, close: closeSearch)
+        .onChange(of: showMap) { _, map in if map { closeSearch() } }
         .onChange(of: boardTab) { _, tab in
-            if tab != .skills && !environmentLoaded && refreshOnAppear {
+            if tab != .skills { closeSearch() }
+            if tab.isEnvironment && !environmentLoaded && refreshOnAppear {
                 environmentLoaded = true
                 envVM.scan()
             }
         }
-        .onChange(of: vm.matchedItems.map(\.id)) { _, identities in
-            if let selected = vm.selectionID, !identities.contains(selected) { vm.selectionID = nil }
+        .onChange(of: vm.selectionID == nil ? nil : vm.matchedItems.map(\.id)) { _, identities in
+            if let selected = vm.selectionID, let identities, !identities.contains(selected) { vm.selectionID = nil }
         }
         .onExitCommand {
             if vm.selectionID != nil { vm.selectionID = nil; listFocused = true }
@@ -137,13 +139,10 @@ struct SkillsBoardView: View {
             }
             Spacer()
             if boardTab == .skills && !popoverMode {
-                Picker("浏览方式", selection: $showMap) {
-                    Text("关系图").tag(true)
-                    Text("技能列表").tag(false)
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 170)
+                browsingTabs
             }
             Menu {
-                ForEach(BoardTab.allCases.filter { $0 != .skills }, id: \.self) { tab in
+                ForEach(BoardTab.allCases.filter(\.isEnvironment), id: \.self) { tab in
                     Button(tab.rawValue) { withAnimation { boardTab = tab } }
                 }
             } label: {
@@ -173,6 +172,60 @@ struct SkillsBoardView: View {
         }
         .padding(.horizontal, 22).padding(.vertical, 10)
         .tearOffHandle("SkillsBoard", enabled: popoverMode)
+    }
+
+    private var browsingTabs: some View {
+        HStack(spacing: 4) {
+            ForEach([true, false], id: \.self) { map in
+                let isSelected = showMap == map
+                Button {
+                    if map {
+                        searchFocused = false
+                        listFocused = false
+                    }
+                    showMap = map
+                } label: {
+                    Text(map ? "关系图" : "技能列表")
+                        .dboardFont(size: 12, weight: isSelected ? .semibold : .regular)
+                        .foregroundStyle(isSelected ? theme.current.accentPrimary : theme.current.textSecondary)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 28)
+                        .background {
+                            if isSelected {
+                                RoundedRectangle(cornerRadius: 8).fill(theme.current.accentPrimary.opacity(0.11))
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .demandButtonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .accessibilityIdentifier(map ? "skills-browse-map" : "skills-browse-list")
+            }
+        }
+        .fixedSize()
+    }
+
+    private var skillListPane: some View {
+        HStack(alignment: .top, spacing: 0) {
+            if !popoverMode { sidebar.frame(width: 180) }
+            if popoverMode, let selected {
+                SkillLibraryDetail(item: selected, close: { vm.selectionID = nil }).id(selected.id)
+            } else {
+                library
+                Group {
+                    if (popoverMode || !showMap), let selected {
+                        SkillLibraryDetail(item: selected, close: { vm.selectionID = nil; listFocused = true })
+                            .id(selected.id)
+                    } else {
+                        VStack(spacing: 12) {
+                            Image(systemName: "doc.text.magnifyingglass").font(.system(size: 28))
+                            Text("选择技能查看用途与来源").font(.callout)
+                        }.foregroundStyle(theme.current.textSecondary)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }.frame(width: 300)
+            }
+        }
     }
 
     private var sidebar: some View {
@@ -221,12 +274,15 @@ struct SkillsBoardView: View {
     }
 
     private var library: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let matches = vm.matchedItems
+        let groups = vm.filteredGroups(from: matches)
+        let visibleCount = groups.reduce(0) { $0 + $1.items.count }
+        return VStack(alignment: .leading, spacing: 14) {
             filters
             HStack {
                 Text(vm.scopeTitle)
                     .dboardFont(size: 14, weight: .semibold)
-                Text("\(vm.matchedItems.count)").dboardFont(size: 12)
+                Text("\(matches.count)").dboardFont(size: 12)
                     .foregroundStyle(theme.current.textSecondary)
                 Spacer()
             }.foregroundStyle(theme.current.textPrimary)
@@ -237,7 +293,7 @@ struct SkillsBoardView: View {
             }
             ScrollViewReader { scroll in
             List {
-                if vm.filtered.isEmpty {
+                if groups.isEmpty {
                     VStack(spacing: 10) {
                         if vm.loading { ProgressView(); Text("正在读取本地技能") }
                         else {
@@ -251,7 +307,7 @@ struct SkillsBoardView: View {
                     }.foregroundStyle(theme.current.textSecondary)
                         .frame(maxWidth: .infinity).padding(.vertical, 60)
                 } else {
-                    ForEach(vm.filteredGroups) { group in
+                    ForEach(groups) { group in
                         Section {
                             if !vm.isCategoryCollapsed(group.category) {
                             ForEach(group.items) { item in
@@ -275,8 +331,8 @@ struct SkillsBoardView: View {
                                 .accessibilityLabel(group.category + (vm.isCategoryCollapsed(group.category) ? "，展开分类" : "，收起分类"))
                         }
                     }
-                    if vm.canLoadMore {
-                        Button("显示更多（\(vm.filtered.count) / \(vm.matchedItems.count)）") { vm.loadMoreAssets() }
+                    if visibleCount < matches.count {
+                        Button("显示更多（\(visibleCount) / \(matches.count)）") { vm.loadMoreAssets() }
                             .dboardFont(size: 12).padding(12)
                     }
                 }
@@ -293,25 +349,29 @@ struct SkillsBoardView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
+    // Restored per-library queries must remain visible rather than silently filtering the list.
+    private var showsSkillSearch: Bool { searchRequest != nil || !vm.search.isEmpty }
+
+    private func closeSearch() {
+        guard showsSkillSearch else { return }
+        searchFocused = false
+        vm.search = ""
+        searchRequest = nil
+    }
+
     private var filters: some View {
         VStack(spacing: 10) {
-            HStack(spacing: 9) {
-                Button { searchFocused = true } label: {
+            if showsSkillSearch {
+                HStack(spacing: 9) {
                     Image(systemName: "magnifyingglass").foregroundStyle(theme.current.textSecondary)
-                }.buttonStyle(.plain).keyboardShortcut("f", modifiers: .command)
-                    .accessibilityLabel("搜索技能")
-                TextField("查找技能、用途", text: $vm.search).textFieldStyle(.plain).dboardFont(size: 13)
-                    .focused($searchFocused)
-                    .onSubmit { vm.selectionID = vm.filtered.first?.id; listFocused = true }
-
-                if !vm.search.isEmpty {
-                    Button { vm.search = "" } label: {
-                        Image(systemName: "xmark.circle.fill").frame(width: 26, height: 26)
-                    }.buttonStyle(DBoardPlainButtonStyle()).foregroundStyle(theme.current.textSecondary)
-                }
-            }.padding(.horizontal, 12).frame(height: 40)
-                .background(theme.current.cardFill, in: RoundedRectangle(cornerRadius: 11))
-                .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(theme.current.separator.opacity(0.5), lineWidth: 1) }
+                    TextField("查找技能、用途", text: $vm.search).textFieldStyle(.plain).dboardFont(size: 13)
+                        .pageSearchFocus($searchFocused, request: searchRequest)
+                        .onSubmit { vm.selectionID = vm.filtered.first?.id; listFocused = true }
+                    PageSearchCloseButton(close: closeSearch)
+                }.padding(.horizontal, 12).frame(height: 40)
+                    .background(theme.current.cardFill, in: RoundedRectangle(cornerRadius: 11))
+                    .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(theme.current.separator.opacity(0.5), lineWidth: 1) }
+            }
             HStack(spacing: 12) {
                 if popoverMode {
                     Menu {
@@ -428,7 +488,7 @@ struct SkillsBoardView: View {
         case .mcp: McpBoardView(env: envVM)
         case .hooks: HooksBoardView(env: envVM)
         case .agents: AgentsBoardView(env: envVM)
-        case .memory: MemoryBoardView(env: envVM)
+        case .memory: MemoryBoardView(env: envVM, routesSearchByWindow: popoverMode)
         }
     }
 }

@@ -361,8 +361,12 @@ final class TryNoteTextView: DemandSpellTextView {
         invalidateNoteQuoteRails()
     }
     override func mouseDown(with event: NSEvent) {
-        // A single click selects read-only text; double-clicking an image keeps its preview.
-        let startsEditing = !isEditable && allowsReadingToEdit && event.clickCount == 2 && imageAttachment(at: event) == nil
+        if imageAttachment(at: event) != nil {
+            super.mouseDown(with: event)
+            return
+        }
+        // A single click selects read-only text; double-click starts editing.
+        let startsEditing = !isEditable && allowsReadingToEdit && event.clickCount == 2
         if startsEditing { beginWriting(force: true) }
         else if event.clickCount != 2 { beginWriting() }
         super.mouseDown(with: event)

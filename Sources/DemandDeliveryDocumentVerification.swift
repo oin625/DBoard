@@ -5,7 +5,16 @@ import Foundation
 enum DemandDeliveryDocumentVerification {
     static func matches(actual: String, expected: String) -> Bool {
         let expected = canonical(expected, expected: true)
-        return !expected.isEmpty && (canonical(actual) == expected || canonical(actual, decodeTableCode: true) == expected)
+        return !expected.isEmpty && (canonical(actual) == expected || canonical(actual, decodeExport: true) == expected)
+    }
+
+    // Dingtalk exports non-ASCII file names as UTF-8 escapes. Never decode ASCII
+    // delimiters, remote URLs or resource IDs, and never use this value for file IO.
+    static func exportedPath(_ target: String) -> String {
+        guard target.hasPrefix("/"), !target.hasPrefix("//"), !target.hasPrefix("/core/api/resources/"),
+              target.contains("%"), !target.contains("?"), !target.contains("#"),
+              target.range(of: #"%[0-7]"#, options: .regularExpression) == nil else { return target }
+        return target.removingPercentEncoding ?? target
     }
 
     static func imageTarget(_ line: String) -> String? {
@@ -21,17 +30,23 @@ enum DemandDeliveryDocumentVerification {
     }
 
     static func mapImages(in markdown: String, transform: (String) -> String?) -> String {
+        imageLines(markdown).map { line, target in
+            guard let target, let replacement = transform(target) else { return line }
+            return "![](\(replacement))"
+        }.joined(separator: "\n")
+    }
+
+    static func imageLines(_ markdown: String) -> [(String, String?)] {
         var fence: Character?
         return markdown.components(separatedBy: "\n").map { line in
             let trimmed = line.trimmed
             if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
                 if fence == nil { fence = trimmed.first }
                 else if fence == trimmed.first && trimmed.allSatisfy({ $0 == fence }) { fence = nil }
-                return line
+                return (line, nil)
             }
-            guard fence == nil, let target = imageTarget(line), let replacement = transform(target) else { return line }
-            return "![](\(replacement))"
-        }.joined(separator: "\n")
+            return (line, fence == nil && trimmed.hasPrefix("![") ? imageTarget(line) : nil)
+        }
     }
 
     static func imageIdentity(_ target: String) -> String {
@@ -42,7 +57,7 @@ enum DemandDeliveryDocumentVerification {
         return "dingtalk-image:" + id.uuidString.lowercased()
     }
 
-    private static func canonical(_ markdown: String, expected: Bool = false, decodeTableCode: Bool = false) -> String {
+    private static func canonical(_ markdown: String, expected: Bool = false, decodeExport: Bool = false) -> String {
         let punctuation = Set("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
         var result = ""
         var fence: String?
@@ -68,7 +83,8 @@ enum DemandDeliveryDocumentVerification {
             if line.range(of: #"^\|(?:\s*:?-+:?\s*\|)+$"#, options: .regularExpression) != nil { continue }
 
             if let target = imageTarget(line) {
-                let identity = !expected && target.hasPrefix("dingtalk-image:") ? "invalid:" + target : imageIdentity(target)
+                let source = decodeExport ? exportedPath(target) : target
+                let identity = !expected && target.hasPrefix("dingtalk-image:") ? "invalid:" + target : imageIdentity(source)
                 result += "\n![](\(identity))\n"
                 continue
             }
@@ -94,9 +110,19 @@ enum DemandDeliveryDocumentVerification {
                     index += 2
                     continue
                 }
-                if decodeTableCode && line.hasPrefix("|") && inlineDelimiter != 0 && character == "&" {
+                if decodeExport && inlineDelimiter == 0 && character == "]", characters[index...].starts(with: "](/"),
+                   let end = characters[(index + 2)...].firstIndex(of: ")") {
+                    let path = String(characters[(index + 2)..<end])
+                    let decoded = exportedPath(path)
+                    if decoded != path {
+                        result += "](" + decoded + ")"
+                        index = end + 1
+                        continue
+                    }
+                }
+                if decodeExport && line.hasPrefix("|") && inlineDelimiter != 0 && character == "&" {
                     let remaining = characters[index...]
-                    if let entity = [("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&")].first(where: { remaining.starts(with: $0.0) }) {
+                    if let entity = [("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&"), ("&#95;", "_")].first(where: { remaining.starts(with: $0.0) }) {
                         result += entity.1
                         index += entity.0.count
                         continue

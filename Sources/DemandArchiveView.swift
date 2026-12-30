@@ -11,12 +11,16 @@ struct DemandArchiveSection: View {
     var collapsible = false
     var initialExpandedID: String? = nil
     var openCompleted: ((CompletedDemandEntry) -> Void)? = nil
+    var headerLeadingInset: CGFloat = 0
+    var searchEnabled = true
     @State private var sectionExpanded = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.demandFloatingCanvas) private var floatingCanvas
     @State private var historyExpanded: Set<String> = []
     @State private var reviewExpanded: Set<String> = []
     @State private var query = ""
+    @State private var searchRequest: UUID?
+    @FocusState private var searchFocused: Bool
     @State private var expanded: Set<String> = []
     @State private var selection: VersionSelection?
     @State private var restoring: ArchivedDemand?
@@ -49,6 +53,7 @@ struct DemandArchiveSection: View {
             if embedded, let archived = store.records.first(where: { $0.item.id == item.id }) { vm.focusArchive(archived) }
             else {
                 query = item.id
+                if searchRequest == nil { searchRequest = UUID() }
                 if let archived = store.records.first(where: { $0.item.id == item.id }) { expanded.insert(archived.id) }
             }
         }
@@ -78,18 +83,14 @@ struct DemandArchiveSection: View {
                     Button {
                         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { sectionExpanded.toggle() }
                     } label: {
-                        HStack(spacing: 8) {
-                            Label("已完成", systemImage: "checkmark.circle").dboardFont(size: 15, weight: .semibold)
-                            Text("\(entries.count)").dboardFont(size: 12).foregroundStyle(.secondary)
-                            Image(systemName: sectionExpanded ? "chevron.down" : "chevron.right")
-                                .dboardFont(size: 10).foregroundStyle(.secondary)
-                        }.frame(maxWidth: .infinity, alignment: .leading).frame(minHeight: 28).contentShape(Rectangle())
+                        DemandSectionHeading(title: "已完成", icon: "checkmark.circle", count: entries.count,
+                                             expanded: sectionExpanded)
+                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }.demandButtonStyle(.plain)
                         .accessibilityLabel("\(sectionExpanded ? "收起" : "展开")已完成，\(entries.count)项")
                         .accessibilityIdentifier("completed-section-toggle").demandKeyboardID("completed-section-toggle")
                 } else {
-                    Label("已完成", systemImage: "checkmark.circle").dboardFont(size: 15, weight: .semibold)
-                    Text("\(entries.count)").dboardFont(size: 12).foregroundStyle(.secondary)
+                    DemandSectionHeading(title: "已完成", icon: "checkmark.circle", count: entries.count)
                 }
                 Spacer()
                 if store.loading { ProgressView().controlSize(.small) }
@@ -99,10 +100,17 @@ struct DemandArchiveSection: View {
                     deliveryButton(for: entry)
                 }
             }
+            .padding(.leading, headerLeadingInset)
             if !embedded {
                 Text("开启新版本会保留旧版，自动带入背景；需要继续处理时可恢复原编号。")
                     .dboardFont(size: 12).foregroundStyle(.secondary)
-                TextField("搜索已完成需求编号 / 名称 / 项目", text: $query).textFieldStyle(.roundedBorder)
+                if searchRequest != nil {
+                    HStack {
+                        TextField("搜索已完成需求编号 / 名称 / 项目", text: $query).textFieldStyle(.roundedBorder)
+                            .pageSearchFocus($searchFocused, request: searchRequest)
+                        PageSearchCloseButton(close: closeSearch)
+                    }
+                }
             }
             if let error = store.error {
                 Label(error, systemImage: "exclamationmark.triangle")
@@ -134,6 +142,10 @@ struct DemandArchiveSection: View {
             }
         }
         .padding(16)
+        .pageSearchKeys(enabled: searchEnabled && !embedded && selection == nil && restoring == nil,
+                        routedByWindow: true, isOpen: searchRequest != nil,
+                        open: { searchRequest = UUID() }, close: closeSearch)
+        .onChange(of: searchEnabled) { _, active in if !active { closeSearch() } }
         .onAppear {
             store.loadLocalIfNeeded()
             if !embedded { store.refreshIfNeeded() }
@@ -165,6 +177,12 @@ struct DemandArchiveSection: View {
         } message: {
             Text("恢复原编号、咒言和进度为进行中，周期从今天重新开始。已完成的快照保留作历史记录。")
         }
+    }
+
+    private func closeSearch() {
+        searchFocused = false
+        query = ""
+        searchRequest = nil
     }
 
     private func deliveryEntry(in entries: [CompletedDemandEntry]) -> CompletedDemandEntry? {
@@ -387,7 +405,7 @@ struct NewDemandVersionForm: View {
             Text("基于 " + record.item.id + "「" + record.item.displayTitle + "」，使用新编号 " + draft.id)
                 .dboardFont(size: 12).foregroundStyle(.secondary)
             TextField("新版本名称", text: $draft.name).textFieldStyle(.roundedBorder)
-            Text("上一版咒言、仓库、分支和进度已作为背景保存。只写本次改动；代码入口和资料可直接修改。")
+            Text("已带入仓库、代码入口和资料。上一版咒言、分支和进度保留为历史背景。本次只写新增改动，开发时另开分支。")
                 .dboardFont(size: 12).foregroundStyle(.secondary)
             ScrollView { DemandPromptFields(sections: $draft.promptSections) }
             HStack {

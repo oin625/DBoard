@@ -337,16 +337,19 @@ class DemandSpellTextView: NSTextView {
     func imageAttachment(at event: NSEvent) -> DemandImageAttachment? {
         guard let layoutManager, let textContainer, layoutManager.numberOfGlyphs > 0 else { return nil }
         let point = convert(event.locationInWindow, from: nil)
-        let glyph = layoutManager.glyphIndex(for: NSPoint(x: point.x - textContainerOrigin.x,
-                                                          y: point.y - textContainerOrigin.y), in: textContainer)
+        let location = NSPoint(x: point.x - textContainerOrigin.x, y: point.y - textContainerOrigin.y)
+        let glyph = layoutManager.glyphIndex(for: location, in: textContainer)
+        guard glyph < layoutManager.numberOfGlyphs,
+              layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: textContainer).contains(location)
+        else { return nil }
         let index = layoutManager.characterIndexForGlyph(at: glyph)
         guard index < attributedString().length else { return nil }
         return textStorage?.attribute(.attachment, at: index, effectiveRange: nil) as? DemandImageAttachment
     }
 
     override func mouseDown(with event: NSEvent) {
-        if event.clickCount == 2, let attachment = imageAttachment(at: event) {
-            NSWorkspace.shared.open(URL(fileURLWithPath: attachment.reference.path))
+        if let attachment = imageAttachment(at: event) {
+            DBoardImagePreview.show(attachment.reference, in: window)
             return
         }
         super.mouseDown(with: event)
@@ -388,11 +391,9 @@ struct DemandSpellContentView: View {
                 }
                 if let image = piece.image {
                     if let thumbnail = DemandImageStore.thumbnail(path: image.path) {
-                        Button { NSWorkspace.shared.open(URL(fileURLWithPath: image.path)) } label: {
+                        DBoardImagePreviewButton(title: image.label, image: { NSImage(contentsOfFile: image.path) }) {
                             Image(nsImage: thumbnail).resizable().scaledToFit().frame(maxHeight: 160)
                         }
-                        .demandButtonStyle(.plain)
-                        .accessibilityLabel("查看图片：" + image.label)
                     } else {
                         Label("图片无法读取：" + image.label, systemImage: "photo.badge.exclamationmark")
                             .dboardFont(size: 12).foregroundStyle(.secondary)

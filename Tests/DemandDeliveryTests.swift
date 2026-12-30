@@ -2,6 +2,17 @@ import XCTest
 @testable import DBoard
 
 final class DemandDeliveryTests: XCTestCase {
+    func testDeliverableDevProjectUsesTerminatedEntriesAndReadsLegacyCommas() {
+        let projects = [DemandDeliveryProject(name: "canary", branch: "feature/crm"),
+                        DemandDeliveryProject(name: "promotioncenter", branch: "feature/crm")]
+        XCTAssertEqual(DemandDeliveryProject.deliverableDevProject([]), "")
+        XCTAssertEqual(DemandDeliveryProject.deliverableDevProject([projects[0]]), "canary:feature/crm;")
+        let field = DemandDeliveryProject.deliverableDevProject(projects)
+        XCTAssertEqual(field, "canary:feature/crm;promotioncenter:feature/crm;")
+        XCTAssertEqual(DeclaredDevelopmentProject.parse([field]),
+                       DeclaredDevelopmentProject.parse(["canary:feature/crm,promotioncenter:feature/crm"]))
+    }
+
     private let documentURL = "https://alidocs.dingtalk.com/i/nodes/test-document"
 
     private func item(project: String = "ultra", branch: String? = "feature/cdd-lock", milestones: [Milestone]? = nil) -> DItem {
@@ -449,6 +460,103 @@ final class DemandDeliveryTests: XCTestCase {
             XCTAssertThrowsError(try workflow.run(plan, stillCurrent: { true }))
             XCTAssertTrue(try workflow.run(plan, stillCurrent: { true }).confirmed)
             XCTAssertEqual(creates, 2)
+        }
+    }
+
+    func testEncodedImageRetryReusesOriginalDocumentAndUpload() throws {
+        try temporary { directory in
+            let root = directory.appendingPathComponent("dboard-artifacts/D900")
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            let file = root.appendingPathComponent("人群.png")
+            try Data([137,80,78,71]).write(to: file)
+            var item = item()
+            item.technicalPlan?.markdown = "![图](\(file.path))"
+            let plan = try self.plan(item)
+            let cache = try writeLinkedCache(for: plan, in: directory)
+            let media = DemandDeliveryImage(resourceID: UUID(), resourceURL: "/core/api/resources/img/abc")
+            let encoded = try XCTUnwrap(file.path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed))
+            var actual = "![](\(encoded) \"\")"
+            var creates = 0, uploads = 0, replacements = 0, submits = 0
+            let services = DemandDeliveryServices(generate: { $0.document() }, validate: { _ in },
+                findDocument: { _ in nil }, createDocument: { _, _ in creates += 1; return self.documentURL },
+                verifyDocument: { _, body in
+                    XCTAssertTrue(body.contains(media.identity))
+                    XCTAssertTrue(DemandDeliveryDocumentVerification.matches(actual: actual, expected: body))
+                }, listDeliverables: { _ in try self.response(plan, present: submits > 0) },
+                submit: { _, _ in submits += 1 }, readDocument: { _ in actual },
+                uploadImage: { _, source in
+                    XCTAssertEqual(source.path, file.resolvingSymlinksInPath().path)
+                    uploads += 1
+                    return media
+                }, replaceImage: { _, path, image in
+                    XCTAssertEqual(path, file.path)
+                    XCTAssertEqual(image.identity, media.identity)
+                    replacements += 1
+                    if replacements == 1 { throw DemandDeliveryError.message("模拟替换失败") }
+                    actual = "![](https://alidocs2.oss-cn-zhangjiakou.aliyuncs.com/res/doc/img/\(media.resourceID).png)"
+                })
+            let store = DemandDeliveryStore(url: directory.appendingPathComponent("receipts.json"))
+            let workflow = DemandDeliveryWorkflow(store: store, services: services)
+            XCTAssertThrowsError(try workflow.run(plan, cacheURL: cache, stillCurrent: { true }))
+            XCTAssertEqual(submits, 0)
+            XCTAssertTrue(try workflow.run(plan, cacheURL: cache, stillCurrent: { true }).confirmed)
+            XCTAssertEqual([creates, uploads, replacements, submits], [1, 1, 2, 1])
+        }
+    }
+
+    func testDrawingPreviewAndDeliveryUseOnlyCurrentSource() throws {
+        try temporary { directory in
+            let root = directory.appendingPathComponent("dboard-artifacts/D900")
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            let file = root.appendingPathComponent("示例 图.excalidraw")
+            let scene = ##"{"type":"excalidraw","version":2,"elements":[{"id":"r","type":"rectangle","x":0,"y":0,"width":150,"height":80,"strokeColor":"#227744","backgroundColor":"transparent"}]}"##
+            try Data(scene.utf8).write(to: file)
+            let line = "![图](<\(file.path)>)"
+            let markdown = "正文\n\(line)\n\n~~~\n![样例](/missing.excalidraw)\n~~~"
+            XCTAssertEqual(PlanDrawing.parts(markdown).compactMap(\.drawing), [file.path])
+            let first = try PlanDrawing.revision(markdown, root: root)
+            try Data(scene.replacingOccurrences(of: "150", with: "175").utf8).write(to: file)
+            XCTAssertNotEqual(first, try PlanDrawing.revision(markdown, root: root))
+            XCTAssertThrowsError(try PlanDrawing.source(file.path, root: root.appendingPathComponent("other")))
+            let outside = directory.appendingPathComponent("outside.excalidraw")
+            try Data(scene.utf8).write(to: outside)
+            let link = root.appendingPathComponent("link.excalidraw")
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside)
+            XCTAssertThrowsError(try PlanDrawing.source(link.path, root: root))
+            let cli = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/excalidraw")
+            try XCTSkipUnless(FileManager.default.isExecutableFile(atPath: cli.path))
+            let preview = try PlanDrawing.render(PlanDrawing.source(file.path, root: root), preview: true)
+            XCTAssertEqual(Array(preview.prefix(4)), [137,80,78,71])
+            var item = item()
+            item.technicalPlan?.markdown = line
+            let plan = try self.plan(item)
+            let cache = try writeLinkedCache(for: plan, in: directory)
+            var uploaded: URL?
+            var submitted = false
+            let media = DemandDeliveryImage(resourceID: UUID(), resourceURL: "/core/api/resources/img/abc")
+            let services = DemandDeliveryServices(generate: { $0.document() }, validate: { _ in },
+                findDocument: { _ in nil }, createDocument: { _, _ in self.documentURL },
+                verifyDocument: { _, body in XCTAssertTrue(body.contains(media.identity)) },
+                listDeliverables: { _ in try self.response(plan, present: submitted) },
+                submit: { _, _ in submitted = true }, readDocument: { _ in line },
+                uploadImage: { _, png in
+                    uploaded = png
+                    XCTAssertEqual(png.pathExtension, "png")
+                    XCTAssertEqual(Array(try Data(contentsOf: png).prefix(4)), [137,80,78,71])
+                    return media
+                }, replaceImage: { _, path, _ in XCTAssertEqual(path, file.path) })
+            let store = DemandDeliveryStore(url: directory.appendingPathComponent("receipts.json"))
+            let workflow = DemandDeliveryWorkflow(store: store, services: services)
+            _ = try workflow.run(plan, cacheURL: cache, stillCurrent: { true })
+            XCTAssertTrue(submitted)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(uploaded).path))
+            uploaded = nil
+            XCTAssertThrowsError(try PlanDrawing.withUpload(file, root: root) { png -> Void in
+                uploaded = png
+                throw DemandDeliveryError.message("模拟上传失败")
+            })
+            XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(uploaded).path))
+            XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("示例 图.png").path))
         }
     }
 

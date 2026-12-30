@@ -60,7 +60,7 @@ extension DemandDeliveryServices {
         }, submit: { plan, url in
             let body: [String: Any] = ["reqId": plan.link.id, "deliverableType": 3,
                 "deliverableContent": url, "attachmentIds": [], "deliverableAiCreate": 0,
-                "deliverableDevProject": plan.projects.map(\.declaration).joined(separator: ",")]
+                "deliverableDevProject": DemandDeliveryProject.deliverableDevProject(plan.projects)]
             _ = try DemandDeliveryRemote.requestData("deliverable/uploadWithAttachments", body: body)
         }, readDocument: { url in
             let value = try DemandDeliveryRemote.dws(["doc", "read", "--node", url])
@@ -104,7 +104,8 @@ extension DemandDeliveryServices {
                     guard let element = block["element"] as? [String: Any], let id = element["id"] as? String,
                           let paragraph = element["paragraph"] as? [String: Any], paragraph["text"] as? String == "",
                           let children = paragraph["elements"] as? [[String: Any]], children.count == 1,
-                          let media = children[0]["image"] as? [String: Any], media["src"] as? String == path else { continue }
+                          let media = children[0]["image"] as? [String: Any], let src = media["src"] as? String,
+                          src == path || DemandDeliveryDocumentVerification.exportedPath(src) == path else { continue }
                     ids.append(id)
                 }
                 if !more { break }
@@ -127,6 +128,11 @@ enum DemandDeliveryRemote {
         }
         var request = URLRequest(url: URL(string: "https://ai.tmallyc.com/prd/api/requirement/" + path)!)
         request.timeoutInterval = 20
+        if body == nil {
+            // Use the verified PRD session, not cached login redirects or old shared cookies.
+            request.httpShouldHandleCookies = false
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+        }
         request.setValue(cookie, forHTTPHeaderField: "Cookie")
         if let body {
             request.httpMethod = "POST"
@@ -145,6 +151,10 @@ enum DemandDeliveryRemote {
             }
             throw DemandDeliverySubmissionRejected(message: "需求流请求失败（HTTP \(http.statusCode)），请重试。")
         }
+        if body == nil, !BusinessResponse.succeeded(data) {
+            try validateRead(data, response: http, requestedURL: request.url)
+            return data
+        }
         guard BusinessResponse.succeeded(data) else {
             let value = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
             if value?["success"] as? Bool == false {
@@ -153,6 +163,23 @@ enum DemandDeliveryRemote {
             throw DemandDeliveryError.message("需求流返回无法核验，提交结果待确认。")
         }
         return data
+    }
+
+    static func validateRead(_ data: Data, response: HTTPURLResponse, requestedURL: URL?) throws {
+        if let actual = response.url, let requestedURL, actual.host != requestedURL.host || actual.path != requestedURL.path {
+            throw DemandDeliveryError.message("需求流读取被重定向（HTTP \(response.statusCode)）；请在浏览器确认登录后重试。")
+        }
+        if response.mimeType == "text/html" {
+            throw DemandDeliveryError.message("需求流返回了网页而不是 JSON（HTTP \(response.statusCode)）；请检查登录态或网关。")
+        }
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            throw DemandDeliveryError.message("需求流响应不是有效的 JSON 对象（HTTP \(response.statusCode)）。")
+        }
+        if BusinessResponse.succeeded(data) { return }
+        if object["success"] as? Bool == false {
+            throw DemandDeliveryError.message("需求流拒绝读取（HTTP \(response.statusCode)，success=false）；请检查访问权限和查询条件。")
+        }
+        throw DemandDeliveryError.message("需求流响应缺少有效的 success 字段（HTTP \(response.statusCode)）。")
     }
 
     static func request(_ path: String) throws -> [String: Any] {

@@ -171,7 +171,8 @@ final class WorkspaceSnapshots: XCTestCase {
     }
 
     @MainActor
-    func testOpeningHomeDoesNotFocusTodoInputWithEmptyOrExistingTodos() {
+    func testOpeningHomeDoesNotFocusTodoInputWithEmptyOrExistingTodos() throws {
+        try DesktopTestAccess.requireOptIn()
         UserDefaults.standard.register(defaults: ["reply.enabled": false])
         _ = NSApplication.shared
         let previousApp = NSWorkspace.shared.frontmostApplication

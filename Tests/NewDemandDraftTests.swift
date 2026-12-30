@@ -152,6 +152,27 @@ final class NewDemandDraftTests: XCTestCase {
         }
     }
 
+    func testPastedMultilineNameCanCreateDemandWithoutOptionalBranch() throws {
+        try withDirectory { directory in
+            let file = directory.appendingPathComponent("cache.md")
+            try "## 🟡 重要\n".write(to: file, atomically: true, encoding: .utf8)
+            var draft = DItemDraft(newID: "D014", priority: .p1)
+            draft.name = " 营销卡券活动\r\n 人群切换 \n"
+            draft.promptSections.intent = "保留换行\n作为需求正文"
+            XCTAssertNil(draft.validationError)
+            XCTAssertTrue(DItemStore.create(draft, at: file))
+            let saved = try DItemStore.currentItem(id: "D014", at: file)
+            XCTAssertEqual(saved.displayTitle, "营销卡券活动 人群切换")
+            XCTAssertEqual(DemandPromptSections(stored: saved.prompt).intent, "保留换行\n作为需求正文")
+            XCTAssertNil(saved.branch)
+
+            draft.branch = "canary:feature/a\naudi:feature/b"
+            XCTAssertTrue(draft.validationError?.contains("开发分支") == true)
+            draft.branch = "canary:feature/a；audi:feature/b\n"
+            XCTAssertNil(draft.validationError)
+        }
+    }
+
     func testMultipleRepositoryEntriesSurviveCreationEditingAndAIReadback() throws {
         try withDirectory { directory in
             let file = directory.appendingPathComponent("cache.md")

@@ -228,18 +228,19 @@ final class DesktopWorkspaceTests: XCTestCase {
         }
         settle()
         func nativeViews(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(nativeViews) }
-        func rowLayout() throws -> String {
-            let row = try XCTUnwrap(nativeViews(host.view).compactMap { $0 as? DemandKeyboardActionView }.first {
-                ["workspace-demand-open-D101", "demand-list-toggle-D101"].contains($0.keyboardIdentifier)
-            })
-            return row.keyboardIdentifier + NSStringFromRect(row.convert(row.bounds, to: host.view))
+        func control(_ id: String) -> DemandKeyboardActionView? {
+            nativeViews(host.view).compactMap { $0 as? DemandKeyboardActionView }.first { $0.keyboardIdentifier == id }
         }
         let toggle = try XCTUnwrap(window.toolbar?.items.first { $0.itemIdentifier.rawValue.contains("toggleSidebar") })
-        for width in [1260.0, 1100.0] {
+        for (width, wide) in [(1260.0, true), (1146.0, true), (1100.0, true), (1040.0, false), (900.0, false)] {
             window.setContentSize(NSSize(width: width, height: 740))
             settle()
+            let rowID = wide ? "workspace-demand-open-D101" : "demand-list-toggle-D101"
+            let row = try XCTUnwrap(control(rowID))
+            let detail = wide ? try XCTUnwrap(control("workspace-detail-edit-D101")) : nil
+            XCTAssertEqual(vm.expandedIDs.contains("D101"), !wide)
             for _ in 0..<4 {
-                let before = try rowLayout()
+                let before = row.convert(row.bounds, to: host.view)
                 let probe = SidebarRunLoopProbe()
                 let timer = Timer(timeInterval: 0.005, repeats: true) { _ in
                     MainActor.assumeIsolated { probe.tick() }
@@ -250,9 +251,22 @@ final class DesktopWorkspaceTests: XCTestCase {
                 settle()
                 timer.invalidate()
                 print("SIDEBAR_TOGGLE", width, "longestPause", Int(probe.longestPause * 1000))
-                XCTAssertNotEqual(try rowLayout(), before, "Activate the actual toolbar sidebar button, not a demand row")
+                XCTAssertTrue(control(rowID) === row)
+                if let detail { XCTAssertTrue(control("workspace-detail-edit-D101") === detail) }
+                XCTAssertEqual(vm.expandedIDs.contains("D101"), !wide)
+                XCTAssertNotEqual(row.convert(row.bounds, to: host.view), before)
                 XCTAssertEqual(vm.selectedID, "D101")
                 XCTAssertEqual(vm.workspacePage, .demands)
+            }
+            if let directory = ProcessInfo.processInfo.environment["DBOARD_SIDEBAR_SNAPSHOTS"] {
+                vm.demandSearchRequest = UUID()
+                settle()
+                let view = host.view
+                let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                let output = URL(fileURLWithPath: directory).appendingPathComponent("sidebar-\(Int(width)).png")
+                try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: output)
+                vm.demandSearchRequest = nil
             }
         }
     }

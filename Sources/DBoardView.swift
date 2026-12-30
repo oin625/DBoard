@@ -96,6 +96,7 @@ final class DBoardViewModel: ObservableObject {
     @Published var syncKind: SyncKind = .idle
     @Published var expandedIDs: Set<String> = []
     @Published var paletteOpen = false
+    @Published var workspaceSearchReveal: UUID?
     @Published var paletteQuery = "" {
         didSet { if paletteQuery != oldValue { paletteSel = 0 } }
     }
@@ -145,10 +146,12 @@ final class DBoardViewModel: ObservableObject {
             workspaceFadingDemandID = nil
             lastWorkspaceArrowTime = nil
             workspaceReveal = nil
+            if previous == .demands { demandSearchRequest = nil }
         }
     }
     @Published var demandFilter: DemandFilter = .all
     @Published var demandQuery = ""
+    @Published var demandSearchRequest: UUID?
     @Published var showingKnowledge = false
     @Published var archivingIDs: Set<String> = []
     @Published var reminderDrafts: [String: DemandReminderDraft] = [:]
@@ -786,7 +789,7 @@ struct DBoardRootView: View {
 
     private func spacePager<Main: View>(@ViewBuilder main: () -> Main) -> some View {
         WorkspaceSpacePager(spaces: vm.spaces, showsSpacePicker: popoverMode, main: main) {
-            TryWorkspaceView(store: personalStore, keyboardEnabled: false)
+            TryWorkspaceView(store: personalStore, keyboardEnabled: false, searchEnabled: workspaceSpace == .personal)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -810,6 +813,17 @@ struct DBoardRootView: View {
                 }
             }
         } else {
+            desktopNavigation
+        }
+    }
+
+    private var desktopNavigation: some View {
+        GeometryReader { window in
+            let sidebarMaxWidth: CGFloat = 260
+            let listMinWidth: CGFloat = 328
+            let detailMinWidth: CGFloat = 510
+            let dividersWidth: CGFloat = 2
+            let wide = window.size.width >= sidebarMaxWidth + listMinWidth + detailMinWidth + dividersWidth
             let columns = Binding(
                 get: { workspaceSpace == .main ? mainColumns : .detailOnly },
                 set: { if workspaceSpace == .main { mainColumns = $0 } })
@@ -830,11 +844,11 @@ struct DBoardRootView: View {
                 .listStyle(.sidebar)
                 .scrollContentBackground(.hidden)
                 .background { DemandCanvasBackground() }
-                .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 260)
+                .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: sidebarMaxWidth)
             } detail: {
                 spacePager {
                     VStack(spacing: 0) {
-                        desktopWorkspace
+                        desktopWorkspace(wide: wide, detailMinWidth: detailMinWidth)
                         FooterView()
                     }
                 }
@@ -845,13 +859,11 @@ struct DBoardRootView: View {
             .navigationSplitViewStyle(.balanced)
             .toolbarBackground(.hidden, for: .windowToolbar)
         }
-
     }
 
-    private var desktopWorkspace: some View {
+    private func desktopWorkspace(wide: Bool, detailMinWidth: CGFloat) -> some View {
         GeometryReader { geometry in
             let page = vm.workspacePage ?? .overview
-            let wide = geometry.size.width >= 990
             let showsDetail = wide && (page == .overview || page == .demands)
             HStack(spacing: 0) {
                 workspaceContent(showsDetail: showsDetail)
@@ -859,15 +871,13 @@ struct DBoardRootView: View {
                 if showsDetail {
                     Divider()
                     WorkspaceDemandDetail()
-                        .frame(width: max(510, geometry.size.width * 0.51))
+                        .frame(width: max(detailMinWidth, geometry.size.width * 0.51))
                 }
             }
             .onChange(of: wide, initial: true) { previous, current in
                 wideWorkspace = current
                 if workspaceSpace == .main, previous && !current, page == .demands, let id = vm.selectedID,
                    vm.visibleOpenDemands.contains(where: { $0.id == id }) {
-                    // The sidebar already animates the available width. Restore the selected inline
-                    // card atomically rather than starting a second expansion/scroll animation.
                     var transaction = Transaction(animation: nil)
                     transaction.disablesAnimations = true
                     withTransaction(transaction) {
@@ -899,9 +909,9 @@ struct DBoardRootView: View {
             case .todos:
                 TodaySection()
             case .drawings:
-                WorkspaceDrawings(items: vm.items, archives: vm.demandArchives)
+                WorkspaceDrawings(items: vm.items, archives: vm.demandArchives, searchEnabled: workspaceSpace == .main)
             case .history:
-                DemandArchiveSection(store: vm.demandArchives)
+                DemandArchiveSection(store: vm.demandArchives, searchEnabled: workspaceSpace == .main)
                 if !vm.prevSecs.isEmpty {
                     Divider().padding(16)
                     Text("零碎历史").dboardFont(size: 14, weight: .semibold)
@@ -914,7 +924,7 @@ struct DBoardRootView: View {
 
     static func handleKey(_ event: NSEvent, vm: DBoardViewModel?, personalStore: TryStore? = nil,
                           wideWorkspace: Bool = false, popoverMode: Bool = false, dismiss: (() -> Void)? = nil) -> NSEvent? {
-        guard let vm, event.window?.attachedSheet == nil else { return event }
+        guard let vm, event.window?.attachedSheet == nil, !DBoardImagePreview.isPresented(in: event.window) else { return event }
         let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
         if let editor = event.window?.firstResponder as? NSTextView, editor.hasMarkedText() { return event }
         if [UInt16(123), 124].contains(event.keyCode), mods.isEmpty, !vm.paletteOpen,
@@ -923,6 +933,7 @@ struct DBoardRootView: View {
             return nil
         }
         if vm.space == .personal {
+            if !vm.paletteOpen, PageSearchKeyView.route(event) { return nil }
             if event.keyCode == 48 { return nil }
             if event.keyCode == 53 {
                 if let editor = event.window?.firstResponder as? TryNoteTextView, editor.isEditable { return event }
@@ -946,6 +957,21 @@ struct DBoardRootView: View {
             case 126: vm.paletteMove(-1); return nil
             case 36, 76: if !event.isARepeat { vm.paletteRun() }; return nil
             default: return event
+            }
+        }
+        if vm.editingFormCount == 0, vm.workspacePage == .drawings || vm.workspacePage == .history,
+           PageSearchKeyView.route(event) {
+            if PageSearchKeyView.searchKey(for: event) == .open, !event.isARepeat { vm.workspaceSearchReveal = UUID() }
+            return nil
+        }
+        if vm.workspacePage == .demands, vm.editingFormCount == 0 {
+            if mods == .command && c == "f" {
+                if !event.isARepeat { vm.demandSearchRequest = UUID() }
+                return nil
+            }
+            if mods.isEmpty && event.keyCode == 53 && vm.demandSearchRequest != nil {
+                vm.closeDemandSearch()
+                return nil
             }
         }
         if event.keyCode == 53 && vm.editingFormCount > 0 { return event }
@@ -1030,6 +1056,12 @@ struct WorkspacePageScroll<Content: View>: View {
             .accessibilityIdentifier("workspace-page-scroll")
             .background(WindowNumberReader { windowNumber = $0 })
             .scrollPosition($position)
+            .onChange(of: vm.demandSearchRequest) { _, request in
+                if page == .demands, request != nil { position.scrollTo(edge: .top) }
+            }
+            .onChange(of: vm.workspaceSearchReveal) { _, _ in
+                if page == .drawings || page == .history { position.scrollTo(edge: .top) }
+            }
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 max(0, geometry.contentOffset.y + geometry.contentInsets.top)
             } action: { _, offset in
@@ -1397,12 +1429,9 @@ struct ItemCardView: View {
                     .disabled(vm.archivingIDs.contains(item.id))
             }
             Spacer()
-            if isolatedExpansion && (item.status == .inProgress || item.status == .suspended) {
-                let paused = item.status == .suspended
-                actionBtn(paused ? "恢复需求" : "暂停需求", paused ? "play" : "pause", tint: .primary) {
-                    vm.cycleToStatus(item.id, target: paused ? .inProgress : .suspended, keepWorkspace: workspaceKeyboard)
-                }
-                .workspaceKeyboardControl("workspace-detail-pause-" + item.id, enabled: workspaceKeyboard)
+            if isolatedExpansion && canToggleSuspension {
+                actionBtn(suspensionTitle, suspensionIcon, tint: .primary, toggleSuspension)
+                    .workspaceKeyboardControl("workspace-detail-pause-" + item.id, enabled: workspaceKeyboard)
             }
             if showsOrganizationActions {
                 Menu {
@@ -1466,25 +1495,38 @@ struct ItemCardView: View {
                 }
                 if !showsStickyHeader {
                     StatusPill(status: item.status, onTap: {}, onSelect: { vm.cycleToStatus(item.id, target: $0) },
-                               detail: item.demandPhase?.rawValue, canComplete: vm.canRequestAcceptance(for: item),
+                               detail: item.demandPhase?.displayName, canComplete: vm.canRequestAcceptance(for: item),
                                allowsSuspension: isolatedExpansion)
                         .fixedSize()
-                    if expanded && !isolatedExpansion && item.status == .suspended {
-                        Button("恢复需求", systemImage: "play") {
-                            vm.cycleToStatus(item.id, target: .inProgress)
-                        }
-                        .demandButtonStyle(WorkspaceActionStyle()).fixedSize()
-                        .accessibilityIdentifier("demand-inline-resume-" + item.id)
-                        .demandKeyboardID("demand-inline-resume-" + item.id)
-                    }
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
             if !showsStickyHeader { cardTools }
         }
     }
 
+    private var canToggleSuspension: Bool { item.status == .inProgress || item.status == .suspended }
+    private var suspensionIcon: String { item.status == .suspended ? "play" : "pause" }
+    private var suspensionTitle: String {
+        let action = item.status == .suspended ? "恢复" : "暂停"
+        return action + (item.isIncident ? "排查" : "需求")
+    }
+
+    private func toggleSuspension() {
+        vm.cycleToStatus(item.id, target: item.status == .suspended ? .inProgress : .suspended,
+                         keepWorkspace: workspaceKeyboard)
+    }
+
     private var cardTools: some View {
         HStack(spacing: 4) {
+            if !isolatedExpansion && canToggleSuspension {
+                let id = (item.status == .suspended ? "demand-inline-resume-" : "demand-inline-pause-") + item.id
+                Button(action: toggleSuspension) {
+                    Label(suspensionTitle, systemImage: suspensionIcon).fixedSize()
+                }
+                .demandButtonStyle(WorkspaceActionStyle())
+                .help(suspensionTitle).accessibilityLabel(suspensionTitle).accessibilityIdentifier(id)
+                .workspaceKeyboardControl(id, enabled: workspaceKeyboard)
+            }
             Button { vm.copyCurrentState(item.id) } label: {
                 Label("复制现状", systemImage: "doc.on.doc").fixedSize()
             }

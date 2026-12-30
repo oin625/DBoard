@@ -8,7 +8,7 @@ final class DemandIntegrationHandoffTests: XCTestCase {
             status: .inProgress, priority: .p1, deadline: nil, branch: nil, startDate: nil, milestones: [])
     }
 
-    func testReadyPageAddsOneBottomFillAreaAndOtherCopiesRemainOrdinary() {
+    func testReadyPageKeepsTwoLineInstructionWithoutPlaceholder() {
         var value = item()
         XCTAssertFalse(DboardAITaskContext.readInstruction(item: value).contains("## 本次联调问题"))
         let execution = DemandExecution(stage: .debugPageReady, scopeHash: String(repeating: "a", count: 64),
@@ -16,8 +16,8 @@ final class DemandIntegrationHandoffTests: XCTestCase {
         value.execution = execution
         value.executionScope = execution.scopeHash
         let ready = DboardAITaskContext.readInstruction(item: value)
-        XCTAssertTrue(ready.hasSuffix("## 本次联调问题\n"), "User can paste all evidence at the bottom")
-        XCTAssertEqual(ready.components(separatedBy: "## 本次联调问题").count, 2)
+        XCTAssertEqual(ready.components(separatedBy: "\n").count, 2)
+        XCTAssertFalse(ready.contains("优先排查"))
         XCTAssertTrue(ready.components(separatedBy: "\n")[1].contains(" context 'D014'"))
         XCTAssertFalse(ready.contains("--task debug-page"), "Fault handoff must not order a fresh page build")
         XCTAssertFalse(DboardAITaskContext.readInstruction(item: value, changeID: "C001").contains("## 本次联调问题"))
@@ -60,9 +60,19 @@ final class DemandIntegrationHandoffTests: XCTestCase {
         defer { clipboard.releaseGlobally() }
         let unchanged = try Data(contentsOf: cache)
         XCTAssertTrue(vm.copyCurrentState("D014", at: cache, pasteboard: clipboard))
-        XCTAssertTrue(clipboard.string(forType: .string)?.hasSuffix("## 本次联调问题\n") == true)
+        XCTAssertEqual(clipboard.string(forType: .string)?.components(separatedBy: "\n").count, 2)
         XCTAssertNil(stale.execution)
         XCTAssertEqual(try Data(contentsOf: cache), unchanged, "Copying must not modify requirement data")
+        XCTAssertTrue(DItemStore.updateIntegration(id: "D014", action: .confirmStarted, at: cache))
+        let issue = DemandWorkflow.Issue.note("保存报错")
+        XCTAssertTrue(DItemStore.updateIntegration(id: "D014", action: .record(issue), at: cache))
+        XCTAssertTrue(vm.copyCurrentState("D014", at: cache, pasteboard: clipboard))
+        let handoff = try XCTUnwrap(clipboard.string(forType: .string))
+        XCTAssertTrue(handoff.contains("优先排查"))
+        XCTAssertTrue(handoff.hasSuffix(" context 'D014'"))
+        XCTAssertTrue(DItemStore.updateIntegration(id: "D014", action: .resolve(issue.id), at: cache))
+        XCTAssertTrue(vm.copyCurrentState("D014", at: cache, pasteboard: clipboard))
+        XCTAssertFalse(try XCTUnwrap(clipboard.string(forType: .string)).contains("优先排查"))
         XCTAssertNotNil(DItemStore.appendChange(id: "D014", intent: "增加新参数", at: cache))
         XCTAssertTrue(vm.copyCurrentState("D014", at: cache, pasteboard: clipboard))
         XCTAssertFalse(clipboard.string(forType: .string)?.contains("## 本次联调问题") == true)

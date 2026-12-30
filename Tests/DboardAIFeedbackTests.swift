@@ -11,12 +11,7 @@ final class DboardAIFeedbackTests: XCTestCase {
                         status: .inProgress, priority: .p1, deadline: nil, branch: "feature/lock-coupon",
                         startDate: nil, milestones: [], prompt: sections.stored)
         let copied = DboardAITaskContext.readInstruction(item: item, home: "/Users/fixture")
-        XCTAssertTrue(copied.contains("D014「锁券接口」"))
-        XCTAssertTrue(copied.contains("'/Users/fixture/.local/bin/dboard-ai' context 'D014'"))
-        XCTAssertTrue(copied.contains("每轮结束前"))
-        XCTAssertTrue(copied.contains("读取当前明细状态和未解决的联调问题"))
-        XCTAssertEqual(copied.components(separatedBy: "\n").count, DemandChatPrivacy.isEnabled ? 4 : 5)
-        XCTAssertLessThan(copied.count, 350)
+        XCTAssertEqual(copied, "用 d-board 技能，接手 D板需求 D014「锁券接口」，执行命令并遵循返回的规则。\n'/Users/fixture/.local/bin/dboard-ai' context 'D014'")
         XCTAssertFalse(copied.contains("很长的需求内容"))
         XCTAssertFalse(copied.contains("feature/lock-coupon"))
         XCTAssertEqual(DemandPromptSections(stored: item.prompt), sections)
@@ -35,20 +30,18 @@ final class DboardAIFeedbackTests: XCTestCase {
     }
 
     func testIncidentExecutionPromptFollowsTaskKindAndLeavesHistoryReadOnly() {
-        let opening = "先用自己的话复述我的目标、发生的问题和已知约束。"
-        let productionQuery = "涉及线上 ES 或 MySQL 时，提供限定到本次对象的只读查询，由我执行并回传结果。"
         for id in ["P001", "D014"] {
             var item = DItem(id: id, project: "ultra", title: "接口异常", headerTitle: "接口排查",
                 status: .inProgress, priority: .p0, deadline: nil, branch: nil, startDate: nil, milestones: [])
-            XCTAssertFalse(DboardAITaskContext.readInstruction(item: item).contains(opening))
+            XCTAssertTrue(DboardAITaskContext.readInstruction(item: item).contains("接手 D板需求"))
             item.kind = .incident
-            let copied = DboardAITaskContext.readInstruction(item: item)
-            XCTAssertTrue(copied.contains("context '\(id)'"))
-            XCTAssertTrue(copied.contains(opening))
-            XCTAssertTrue(copied.hasSuffix(productionQuery))
-            XCTAssertFalse(DboardAITaskContext.readInstruction(item: item, archiveRevision: "archive").contains(opening))
+            let copied = DboardAITaskContext.readInstruction(item: item, home: "/Users/fixture")
+            XCTAssertEqual(copied, "用 d-board 技能，接手 D板线上排查 \(id)「接口排查」，执行命令并遵循返回的规则。\n'/Users/fixture/.local/bin/dboard-ai' context '\(id)'")
+            let archive = DboardAITaskContext.readInstruction(item: item, archiveRevision: "archive")
+            XCTAssertTrue(archive.contains("只读查阅 D板已归档任务"))
+            XCTAssertTrue(archive.contains("--archive-revision 'archive'"))
             item.status = .completed
-            XCTAssertFalse(DboardAITaskContext.readInstruction(item: item).contains(opening))
+            XCTAssertTrue(DboardAITaskContext.readInstruction(item: item).contains("只读核对 D板任务"))
         }
     }
 

@@ -146,8 +146,10 @@ final class BizMapViewModel: ObservableObject {
     var requirementWorkload: ReqFlowWorkload { ReqFlowWorkload(items: prdItems) }
     var workloadMemberItems: [BizPRDItem] {
         guard let name = workloadMember else { return [] }
+        let associated = requirementWorkload.members.first { $0.name == name }?.items ?? []
+        guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return associated }
         let hits = Set(filteredPRD.map(\.id))
-        return requirementWorkload.members.first { $0.name == name }?.items.filter { hits.contains($0.id) } ?? []
+        return associated.filter { hits.contains($0.id) }
     }
     @Published var expandedPRD: Set<Int> = []                  // 需求行展开详情
     @Published var syncStatus: [String: String] = [:]          // name → "synced"/"unsynced"/"syncing"/"error"
@@ -623,14 +625,8 @@ final class BizMapViewModel: ObservableObject {
     }
 
     /// 系统设置里改完 FDA 勾选后,TCC 需要进程重启才生效
-    var appBundlePath: String { Bundle.main.bundlePath }
-
     func restartApp() {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/bash")
-        p.arguments = ["-c", "sleep 0.4; open \"\(appBundlePath)\""]
-        try? p.run()
-        NSApp.terminate(nil)
+        DBoardLifecycle.restart()
     }
 
     /// 从浏览器 profile 的 cookie DB 提取对 ai.tmallyc.com 生效的明文 Cookie 头
@@ -1078,7 +1074,9 @@ final class BizMapViewModel: ObservableObject {
             }
         }()
         let content = deliverableContent
-        let branch = deliverableProjects.map { "\($0.app):\($0.branch)" }.joined(separator: ",")
+        let branch = DemandDeliveryProject.deliverableDevProject(
+            deliverableProjects.map { DemandDeliveryProject(name: $0.app, branch: $0.branch) }
+        )
         let fileURL = deliverableFile
         let reqNo = deliverableReqNo
 
@@ -1791,21 +1789,9 @@ struct BizMapBoardView: View {
                     }
                     .frame(maxWidth: .infinity).padding(.top, vm.authExpired ? 24 : 60)
                 }
-                if !vm.prdItems.isEmpty {
-                    ReqFlowWorkloadView(workload: vm.requirementWorkload, generated: vm.cache?.prdGenerated,
-                                        selectedMember: $vm.workloadMember)
-                }
-                if let member = vm.workloadMember {
-                    let items = vm.workloadMemberItems
-                    sectionLabel("\(member) · 关联的需求", items.count, tint: prdBlue)
-                    if items.isEmpty {
-                        Text("没有匹配的需求").font(fm.font(11)).foregroundStyle(theme.current.textMuted)
-                    } else {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 340), spacing: 12)], spacing: 12) {
-                            ForEach(items) { prdRow($0) }
-                        }
-                    }
-                } else if !vm.query.trimmingCharacters(in: .whitespaces).isEmpty {
+                ReqFlowWorkloadView(workload: vm.requirementWorkload, generated: vm.cache?.prdGenerated,
+                                    selectedMember: $vm.workloadMember)
+                if !vm.query.trimmingCharacters(in: .whitespaces).isEmpty {
                     // 搜索时直出全量命中, 不受分栏限制
                     let hits = vm.filteredPRD
                     if hits.isEmpty {
@@ -2453,7 +2439,9 @@ struct BizMapBoardView: View {
                                     .textSelection(.enabled)
                             }
                             if tag == "dev", let proj = item["deliverableDevProject"] as? String, !proj.isEmpty {
-                                Text(proj.replacingOccurrences(of: ";", with: "\n")).font(.system(size: 11, design: .monospaced))
+                                Text(DeclaredDevelopmentProject.parse([proj]).map { project in
+                                    project.project + (project.branch.map { ":" + $0 } ?? "")
+                                }.joined(separator: "\n")).font(.system(size: 11, design: .monospaced))
                                     .foregroundStyle(theme.current.textMuted).lineLimit(5)
                             }
                         }

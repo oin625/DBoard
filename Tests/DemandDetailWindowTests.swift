@@ -67,6 +67,7 @@ final class DemandDetailWindowTests: XCTestCase {
 
     @MainActor
     func testTopStartsNativeDragAndUserPlacementSurvivesLaterLayout() throws {
+        try DesktopTestAccess.requireOptIn()
         _ = NSApplication.shared
         let vm = DBoardViewModel(loadCache: false)
         let selected = item("D883", title: "拖动独立需求窗口")
@@ -330,6 +331,7 @@ final class DemandDetailWindowTests: XCTestCase {
 
     @MainActor
     func testDeliveryPreviewGivesLongPlanRoomAndScrollsToEnd() throws {
+        try DesktopTestAccess.requireOptIn()
         _ = NSApplication.shared
         let vm = DBoardViewModel(loadCache: false)
         var selected = item("D881", title: "多工程交付核对")

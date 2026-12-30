@@ -32,6 +32,7 @@ final class TryNavigationTests: XCTestCase {
 
     @MainActor
     func testHomeRetainsLearningEditorAndHasNoTabNavigationNodes() throws {
+        try DesktopTestAccess.requireOptIn()
         UserDefaults.standard.register(defaults: ["reply.enabled": false])
         _ = NSApplication.shared
         try isolated { store in
@@ -178,6 +179,7 @@ final class TryNavigationTests: XCTestCase {
 
     @MainActor
     func testQuickAndDetailsRenderAcrossLightDarkAndSmallHomeWidth() throws {
+        try DesktopTestAccess.requireOptIn()
         UserDefaults.standard.register(defaults: ["reply.enabled": false])
         _ = NSApplication.shared
         try isolated { store in

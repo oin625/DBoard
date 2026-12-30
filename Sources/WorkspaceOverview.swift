@@ -211,6 +211,10 @@ struct WorkspaceDemandScroll: View {
     @State private var workflowJump: UUID?
     @State private var didRevealContent = false
 
+    private static func headerAction(for item: DItem) -> WorkspaceDemandAction? {
+        item.demandPhase == .integrating ? nil : WorkspaceDemandAction.current(for: item)
+    }
+
     static func keyboardActions(for item: DItem) -> [String] {
         let inline: [String]
         switch item.demandPhase {
@@ -219,7 +223,7 @@ struct WorkspaceDemandScroll: View {
         case .waitingAcceptance: inline = ["workspace-detail-accept-"]
         default: inline = []
         }
-        let header = WorkspaceDemandAction.current(for: item) == nil ? [] : ["workspace-detail-action-"]
+        let header = headerAction(for: item) == nil ? [] : ["workspace-detail-action-"]
         let pause = item.status == .inProgress || item.status == .suspended ? ["workspace-detail-pause-"] : []
         return (header + inline + ["workspace-detail-edit-"] + pause).map { $0 + item.id }
     }
@@ -280,7 +284,7 @@ struct WorkspaceDemandScroll: View {
                 Spacer(minLength: 4)
                 StatusPill(status: item.status, onTap: {}, onSelect: {
                     vm.cycleToStatus(item.id, target: $0, keepWorkspace: workspaceKeyboard)
-                }, detail: item.demandPhase?.rawValue, canComplete: vm.canRequestAcceptance(for: item))
+                }, detail: item.demandPhase?.displayName, canComplete: vm.canRequestAcceptance(for: item))
                 if let detach {
                     Button(action: detach) { Image(systemName: "macwindow") }
                         .demandButtonStyle(.plain).help("独立打开").accessibilityLabel("独立打开")
@@ -291,7 +295,7 @@ struct WorkspaceDemandScroll: View {
                         .demandButtonStyle(.plain).help("关闭详情").accessibilityLabel("关闭详情")
                 }
             }
-            let action = WorkspaceDemandAction.current(for: item)
+            let action = Self.headerAction(for: item)
             if item.deadlineLabel != nil || action != nil {
                 HStack(spacing: 8) {
                     if let deadline = item.deadlineLabel {

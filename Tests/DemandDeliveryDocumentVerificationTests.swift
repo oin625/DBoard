@@ -57,6 +57,28 @@ final class DemandDeliveryDocumentVerificationTests: XCTestCase {
         XCTAssertFalse(DemandDeliveryDocumentVerification.matches(actual: expected, expected: expected))
     }
 
+    func testEncodedLocalLinksAndTableIdentifiersKeepTheirMeaning() {
+        let source = """
+        | `b2c_banner_material` |
+        [说明](</tmp/人群.html>)
+        ![图](/tmp/人群.excalidraw)
+        """
+        let actual = """
+        | `b2c&#95;banner&#95;material` |
+        [说明](/tmp/%E4%BA%BA%E7%BE%A4.html)
+        ![](/tmp/%E4%BA%BA%E7%BE%A4.excalidraw "")
+        """
+        XCTAssertTrue(DemandDeliveryDocumentVerification.matches(actual: actual, expected: source))
+        for change in [("banner", "popup"), (".html", "2.html"), (".excalidraw", "2.excalidraw"), ("/tmp/", "/tmp%2F")] {
+            XCTAssertFalse(DemandDeliveryDocumentVerification.matches(
+                actual: actual.replacingOccurrences(of: change.0, with: change.1), expected: source))
+        }
+        for literal in ["[图](https://example.org/人)", "[图](//example.org/人)", "`[图](/tmp/人)`", "~~~\n[图](/tmp/人)\n~~~", "`a_b`"] {
+            let encoded = literal.replacingOccurrences(of: "人", with: "%E4%BA%BA").replacingOccurrences(of: "_", with: "&#95;")
+            XCTAssertFalse(DemandDeliveryDocumentVerification.matches(actual: encoded, expected: literal))
+        }
+    }
+
     func testActualChangesInErrorCodeBranchSignatureAndStatusAreRejected() {
         for text in [
             exported.replacingOccurrences(of: "-110", with: "110"),
@@ -129,17 +151,17 @@ final class DemandDeliveryDocumentVerificationTests: XCTestCase {
         XCTAssertEqual(submitted, 1)
     }
 
-    func testExistingD014DocumentVerifiesReadOnly() throws {
-        guard ProcessInfo.processInfo.environment["DBOARD_DELIVERY_SMOKE"] == "D014" else {
-            throw XCTSkip("Enable read-only D014 document verification explicitly")
+    func testExistingDocumentVerifiesReadOnly() throws {
+        guard let id = ProcessInfo.processInfo.environment["DBOARD_DELIVERY_SMOKE"], ["D014", "D026"].contains(id) else {
+            throw XCTSkip("Enable read-only document verification explicitly")
         }
         let store = DemandDeliveryStore()
         let before = try Data(contentsOf: store.url)
-        let receipts = try store.read().values.filter { $0.itemID == "D014" }
+        let receipts = try store.read().values.filter { $0.itemID == id }
         XCTAssertFalse(receipts.isEmpty)
         for receipt in receipts {
             let url = try XCTUnwrap(receipt.documentURL)
-            try DemandDeliveryServices.live.verifyDocument(url, receipt.markdown)
+            try DemandDeliveryServices.live.verifyDocument(url, receipt.publishedMarkdown)
         }
         XCTAssertEqual(try Data(contentsOf: store.url), before)
     }

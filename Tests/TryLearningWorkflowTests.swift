@@ -77,6 +77,7 @@ final class TryLearningWorkflowTests: XCTestCase {
     }
     @MainActor
     func testDuePracticeCopiesQuestionHandoffAndRecordsAnswersWithoutAdvancingStage() throws {
+        try DesktopTestAccess.requireOptIn()
         _ = NSApplication.shared
         let board = NSPasteboard.general
         let old = board.pasteboardItems?.map { item in
@@ -291,6 +292,7 @@ final class TryLearningWorkflowTests: XCTestCase {
     }
     @MainActor
     func testActualGoalEntryCopiesPlanCommandAndAcceptedPlanOpensTheStageNotebook() throws {
+        try DesktopTestAccess.requireOptIn()
         _ = NSApplication.shared
         let board = NSPasteboard.general
         let old = board.pasteboardItems?.map { item in

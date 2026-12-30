@@ -7,6 +7,8 @@ struct DemandKnowledgeView: View {
     @State private var entries: [DemandKnowledge.Entry] = []
     @State private var error: String?
     @State private var query = ""
+    @State private var searchRequest: UUID?
+    @FocusState private var searchFocused: Bool
     @State private var includeInactive = false
     @State private var expanded: Set<String> = []
     @State private var editing: DemandKnowledge.Entry?
@@ -28,7 +30,13 @@ struct DemandKnowledgeView: View {
                 Button("刷新", action: reload).controlSize(.small)
                 Button("关闭", action: close).keyboardShortcut(.cancelAction)
             }
-            TextField("搜索现象、机制、服务或查法", text: $query).textFieldStyle(.roundedBorder)
+            if searchRequest != nil {
+                HStack {
+                    TextField("搜索现象、机制、服务或查法", text: $query).textFieldStyle(.roundedBorder)
+                        .pageSearchFocus($searchFocused, request: searchRequest)
+                    PageSearchCloseButton(close: closeSearch)
+                }
+            }
             HStack {
                 Text("\(visible.count) 条经验").dboardFont(size: 11).foregroundStyle(.secondary)
                 Spacer()
@@ -50,11 +58,19 @@ struct DemandKnowledgeView: View {
             }
         }.padding(20).frame(minWidth: 560, idealWidth: 680, minHeight: 520, idealHeight: 680)
             .background(Color(nsColor: .windowBackgroundColor))
+            .pageSearchKeys(enabled: editing == nil, isOpen: searchRequest != nil,
+                            open: { searchRequest = UUID() }, close: closeSearch)
             .onAppear(perform: reload)
             .onReceive(vm.objectWillChange) { _ in reload() }
             .sheet(item: $editing) { entry in
                 DemandKnowledgeEditor(entry: entry, cacheURL: cacheURL) { editing = nil; reload() }.environmentObject(vm)
             }
+    }
+
+    private func closeSearch() {
+        searchFocused = false
+        query = ""
+        searchRequest = nil
     }
 
     private func reload() {

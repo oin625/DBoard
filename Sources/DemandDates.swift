@@ -90,9 +90,10 @@ enum DemandDates {
 
 extension DItemDraft {
     var validationError: String? {
-        if name.trimmed.isEmpty { return "请填写需求名称" }
-        if [id, name, branch].contains(where: { $0.contains("\n") || $0.contains("\r") }) {
-            return "名称和分支请保持为单行"
+        if singleLineName.isEmpty { return isIncident ? "请填写问题名称" : "请填写需求名称" }
+        if id.rangeOfCharacter(from: .newlines) != nil { return "需求编号有误" }
+        if branch.trimmed.rangeOfCharacter(from: .newlines) != nil {
+            return "「工程与安排」里的开发分支请写成一行，多个仓库的分支用分号隔开，也可以先留空。"
         }
         if DemandDates.period(start: start, deadline: deadline) == nil {
             return "请填写有效日期（2026-11-19 或 11.19），截止不能早于开始"

@@ -133,6 +133,7 @@ struct ReqFlowWorkloadView: View {
     @EnvironmentObject private var theme: ThemeManager
     @EnvironmentObject private var fm: FontManager
     @State private var viewMode = ReqFlowWorkloadMode.people
+    @State private var memberItems: [BizPRDItem]?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -142,6 +143,91 @@ struct ReqFlowWorkloadView: View {
                 Spacer()
                 workloadModeTabs
             }
+            if viewMode == .completed {
+                ReqFlowCompletedView(revision: generated, person: selectedMember ?? "")
+            } else if viewMode == .estimate {
+                ReqFlowEstimateView(revision: generated)
+            } else {
+                currentWorkload
+            }
+            if viewMode != .completed, viewMode != .estimate, let member = selectedMember {
+                memberDemandSection(member)
+            }
+        }
+        .foregroundStyle(theme.current.textPrimary)
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 12).fill(theme.current.cardFill.opacity(theme.current.cardFillOpacity)))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(theme.current.accentPrimary.opacity(0.20), lineWidth: 1))
+    }
+
+    /// 点人员卡片后就地列出其关联需求；时间轴模式下改从历史明细取，
+    /// 覆盖不在当前 PRD 快照里的需求（如开发中但未标注进快照的）。
+    @ViewBuilder private func memberDemandSection(_ member: String) -> some View {
+        let items = (memberItems ?? workload.members.first { $0.name == member }?.items ?? [])
+            .filter { ReqFlowWorkStage.stage(for: $0) != nil }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text("\(member) · 关联的需求").font(fm.font(13).weight(.semibold))
+                    .foregroundStyle(theme.current.accentPrimary)
+                Text("\(items.count)").font(fm.font(11))
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(Capsule().fill(theme.current.separator.opacity(0.5)))
+                    .foregroundStyle(theme.current.textSecondary)
+                if viewMode == .timeline, memberItems == nil { ProgressView().controlSize(.mini) }
+                Spacer()
+            }
+            if items.isEmpty {
+                Text(memberItems == nil && viewMode == .timeline ? "正在读取历史需求…" : "该成员当前没有未完成需求")
+                    .font(fm.font(12)).foregroundStyle(theme.current.textSecondary)
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 8)], spacing: 8) {
+                    ForEach(items) { item in
+                        memberDemandRow(item)
+                    }
+                }
+            }
+        }
+        .task(id: member + String(describing: viewMode)) {
+            memberItems = nil
+            guard viewMode == .timeline else { return }
+            let window = Int(Date().timeIntervalSince1970 / (12 * 60 * 60))
+            if let snapshot = try? await ReqFlowHistoryStore.shared.load(range: .recent(), revision: "timeline-\(window)") {
+                guard !Task.isCancelled else { return }
+                memberItems = snapshot.workload.members.first { $0.name == member }?.items ?? []
+            }
+        }
+    }
+
+    private func memberDemandRow(_ item: BizPRDItem) -> some View {
+        let stage = ReqFlowWorkStage.stage(for: item)
+        return VStack(alignment: .leading, spacing: 5) {
+            if let url = URL(string: item.url), url.scheme == "https" {
+                Link("\(item.no)  \(item.name) ↗", destination: url)
+                    .font(fm.font(12.5).weight(.medium)).lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("\(item.no)  \(item.name)").font(fm.font(12.5).weight(.medium)).lineLimit(2)
+            }
+            HStack(spacing: 8) {
+                Text(item.status)
+                    .font(fm.font(11.5).weight(.medium))
+                    .foregroundStyle(stage?.tint ?? theme.current.textSecondary)
+                    .padding(.horizontal, 7).padding(.vertical, 2)
+                    .background((stage?.tint ?? theme.current.textSecondary).opacity(0.10), in: Capsule())
+                if let developer = item.dev, !developer.isEmpty {
+                    Text(ReqFlowWorkload.personName(developer)).font(fm.font(11.5))
+                        .foregroundStyle(theme.current.textSecondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(theme.current.accentPrimary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private var currentWorkload: some View {
+        Group {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 10)], spacing: 10) {
                 metric("未完成需求", value: workload.activeCount, detail: "组内相关需求（含跨组）", tint: theme.current.accentPrimary)
                 metric("待开始", value: workload.count(.waiting), detail: "提交 / 方案就绪", tint: .orange)
@@ -184,10 +270,6 @@ struct ReqFlowWorkloadView: View {
             }
 
         }
-        .foregroundStyle(theme.current.textPrimary)
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 12).fill(theme.current.cardFill.opacity(theme.current.cardFillOpacity)))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(theme.current.accentPrimary.opacity(0.20), lineWidth: 1))
     }
 
     private var workloadModeTabs: some View {
@@ -211,7 +293,7 @@ struct ReqFlowWorkloadView: View {
                 }
                 .demandButtonStyle(.plain)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
-                .accessibilityIdentifier("reqflow-workload-\(mode == .people ? "people" : "timeline")")
+                .accessibilityIdentifier("reqflow-workload-\(String(describing: mode))")
             }
         }
         .fixedSize()

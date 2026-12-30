@@ -41,7 +41,6 @@ struct ArchivedDemand: Identifiable {
         let title = previous.displayTitle.replacingOccurrences(of: #"\s+[0-9]+\.0$"#, with: "", options: .regularExpression)
         draft.name = title + " " + version.label
         draft.project = previous.project
-        draft.branch = previous.branch == "待定" ? "" : (previous.branch ?? "")
         let spell = DemandPromptSections(stored: previous.prompt)
         draft.promptSections = DemandPromptSections(codeEntry: spell.codeEntry, materials: spell.materials)
         draft.version = version

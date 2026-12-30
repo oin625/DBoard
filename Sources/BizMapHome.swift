@@ -6,7 +6,8 @@ struct BizMapHomeView: View {
     @State private var selection = BizMapDomain.threeChannel
     @State private var expandedDomain: String? = "三方对接"
 
-    private let domains = BizMapDomain.inventory
+    @ObservedObject private var maintenance = BizMapMaintenance.shared
+    private var domains: [BizMapDomain] { maintenance.ledger.domains }
 
     private struct StepSelection: Hashable {
         let routeID: String
@@ -16,14 +17,14 @@ struct BizMapHomeView: View {
     @State private var activeStep: StepSelection?
 
     private var tint: Color { theme.current.accentPrimary }
-    private var routes: [BizMapRoute] { BizMapRoute.forScene(selection) }
+    private var routes: [BizMapRoute] { maintenance.ledger.routes(selection) }
     private var keyword: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var selectedScene: BizMapScene? { domains.lazy.flatMap(\.scenes).first { $0.id == selection } }
 
     private func matchingScenes(in domain: BizMapDomain) -> [BizMapScene] {
         if keyword.isEmpty || domain.name.localizedCaseInsensitiveContains(keyword) { return domain.scenes }
         return domain.scenes.filter { scene in
-            scene.matches(keyword) || BizMapRoute.forScene(scene.id).contains { $0.matches(keyword) }
+            scene.matches(keyword) || maintenance.ledger.routes(scene.id).contains { $0.matches(keyword) }
         }
     }
 
@@ -50,6 +51,7 @@ struct BizMapHomeView: View {
                         if selectionIsVisible {
                             preview.id("scene-preview")
                         }
+                        BizMapWeeklyPanel(store: maintenance)
                     }
                     .frame(maxWidth: 1050)
                     .padding(.horizontal, geometry.size.width >= 700 ? 32 : 18)
@@ -70,7 +72,7 @@ struct BizMapHomeView: View {
     private func searchResults(scroll: ScrollViewProxy, width: CGFloat) -> some View {
         let matches = visibleDomains.flatMap { domain in
             matchingScenes(in: domain).flatMap { scene -> [(scene: String, title: String, evidence: String?)] in
-                let routes = BizMapRoute.forScene(scene.id).filter { $0.matches(keyword) }
+                let routes = maintenance.ledger.routes(scene.id).filter { $0.matches(keyword) }
                 if routes.isEmpty {
                     return [(scene.id, scene.name, scene.items.first { $0.localizedCaseInsensitiveContains(keyword) })]
                 }

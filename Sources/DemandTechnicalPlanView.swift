@@ -3,16 +3,69 @@ import AppKit
 
 struct DemandTechnicalPlanBody: View {
     let markdown: String
+    let root: URL
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            ForEach(Array(markdown.components(separatedBy: "\n\n").enumerated()), id: \.offset) { _, part in
-                if part.hasPrefix("#") && !part.contains("\n") {
+            ForEach(Array(PlanDrawing.parts(markdown).enumerated()), id: \.offset) { _, block in
+                let part = block.text
+                if let path = block.drawing {
+                    PlanDrawingPreview(path: path, root: root).id(path)
+                } else if part.hasPrefix("#") && !part.contains("\n") {
                     Text(String(part.drop(while: { $0 == "#" || $0 == " " })))
                         .dboardFont(size: part.hasPrefix("# ") ? 17 : 14, weight: .semibold)
                 } else {
                     Text(.init(part)).dboardFont(size: 13).lineSpacing(5).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+            }
+        }
+    }
+}
+
+private struct PlanDrawingPreview: View {
+    let path: String
+    let root: URL
+    @State private var image: NSImage?
+    @State private var failure: String?
+    @State private var refresh = 0
+    private var file: URL { URL(fileURLWithPath: path) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let image {
+                DBoardImagePreviewButton(title: file.deletingPathExtension().lastPathComponent, image: { image }) {
+                    Image(nsImage: image).resizable().scaledToFit().frame(maxWidth: .infinity)
+                }.help("放大查看")
+            } else if let failure {
+                Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+            } else {
+                ProgressView("正在渲染图源…").controlSize(.small)
+            }
+            HStack {
+                Text(file.deletingPathExtension().lastPathComponent).foregroundStyle(.secondary)
+                Spacer()
+                if image != nil {
+                    Button("编辑图源") { ExcalidrawWindowManager.shared.open(file) }
+                }
+                Button(failure == nil ? "刷新" : "重试") { refresh += 1 }
+                    .disabled(image == nil && failure == nil)
+            }.controlSize(.small)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: PlanDrawing.saved)) { event in
+            if let url = event.object as? URL, url == file.resolvingSymlinksInPath() { refresh += 1 }
+        }
+        .task(id: refresh) {
+            image = nil
+            failure = nil
+            do {
+                let data = try await Task.detached(priority: .userInitiated) { [path, root] in
+                    try PlanDrawing.render(PlanDrawing.source(path, root: root), preview: true)
+                }.value
+                guard !Task.isCancelled else { return }
+                image = NSImage(data: data)
+                if image == nil { failure = "无法显示绘图，请检查图源。" }
+            } catch {
+                if !Task.isCancelled { failure = error.localizedDescription }
             }
         }
     }
@@ -86,7 +139,10 @@ struct DemandTechnicalPlanEditor: View {
                 TextEditor(text: $markdown).dboardFont(size: 13).scrollContentBackground(.hidden)
                     .padding(10).background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
             } else {
-                ScrollView { DemandTechnicalPlanBody(markdown: markdown).frame(maxWidth: .infinity, alignment: .leading) }
+                ScrollView {
+                    DemandTechnicalPlanBody(markdown: markdown, root: PlanDrawing.root(cache: cacheURL, id: itemID))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             if let message { Text(message).dboardFont(size: 12).foregroundStyle(.orange) }
             HStack {
