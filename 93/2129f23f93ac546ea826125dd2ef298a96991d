@@ -1,0 +1,21 @@
+Tests/DemandBranchTableTests.swift
+  s_1fb47c8c31a17b::t_97ded401861d46 88-99
+Sources/NewDemandDraft.swift
+  s_1fb47c8c31a17b::t_f46fa891ede987 7-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "932129f23f93ac546ea826125dd2ef298a96991d",
+  "prompts": {},
+  "sessions": {
+    "s_1fb47c8c31a17b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0a2-5a1c-74d0-bef6-b4e7d978aff2",
+        "model": "aone-anthropic/qwen4-max"
+      },
+      "human_author": "zhouzihan <zzh02513336@taobao.com>"
+    }
+  }
+}
